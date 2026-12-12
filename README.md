@@ -307,61 +307,106 @@ In development, Vite forwards `/api` requests to the API on port 5000, so no COR
 
 ## Screenshots
 
-> _TODO (Monika): add your own screenshots to `docs/screenshots/` and keep the file names below._
-
-| Dashboard | Issues list |
+| Login | Dashboard |
 |---|---|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Issues](docs/screenshots/issues.png) |
+| ![Login](docs/screenshots/login.png) | ![Dashboard](docs/screenshots/dashboard1.png) |
 
-| Duplicate warning | Issue detail with activity timeline |
+| Issues list | Report a bug |
 |---|---|
-| ![Duplicate warning](docs/screenshots/duplicate-warning.png) | ![Issue detail](docs/screenshots/issue-detail.png) |
+| ![Issues](docs/screenshots/dashboard2.png) | ![Report a bug](docs/screenshots/issue_bug.png) |
 
-Demo video: _TODO (Monika): add a Loom or YouTube link, if you record one._
+| Analytics | Members |
+|---|---|
+| ![Analytics](docs/screenshots/dasboard3.png) | ![Members](docs/screenshots/member.png) |
+
+| Duplicate Detective | Time Machine |
+|---|---|
+| ![Duplicate Detective](docs/screenshots/duplicate_detection.png) | ![Time Machine](docs/screenshots/time_machine.png) |
+
+| Team Pulse |
+|---|
+| ![Team Pulse](docs/screenshots/member_board.png) |
 
 ---
 
 ## AI development experience with Code0
 
-> _TODO (Monika): write this section yourself after doing each activity in Code0. Describe what actually happened, including any time Code0 was wrong and you had to correct it. For each activity, record: what you asked, how it helped, what you checked yourself, and the result._
+All four activities below were done in the **Code0 (CodeZero) VS Code extension** on the finished DevLog codebase. Screenshots of each one are in [`docs/screenshots/`](docs/screenshots/).
 
 ### Setup
-- Code0 (CodeZero) VS Code extension by Frigga Labs, version: _____
-- AI provider used through Code0: _____
-- Modes used: _____ (Normal / Auto / Planned)
+- **Extension:** CodeZero AI IDE by Frigga Labs, v2.3.2
+- **AI provider:** Claude, through Claude Code (Claude Pro plan)
+- **Mode:** *asks first*. Code0 can read and search the repo freely, but it must show a plan and get my approval before it edits any file.
+- **Setup problem I hit:** every request first failed with *"Credit balance is too low"*, and the session showed an **API billing** tag. Claude Code was picking up an `ANTHROPIC_API_KEY` environment variable from Windows instead of my Pro login. I backed up the key, removed the variable for my user account and restarted VS Code. The tag disappeared and requests worked.
 
 ### Activity 1: Understanding the codebase
-- **Task:** _e.g. traced how `PATCH /api/issues/:id` goes from the route to the database using Code0's chat / Functions view._
-- **How Code0 helped:**
-- **What I verified myself:**
-- **Outcome:**
+- **Prompt:** *"Explain how duplicate bug detection works in this repo. Walk me through `server/src/utils/duplicate.js` (normalise, keywords, similarity, findSimilar) and show where it is used in the controllers and the React client."*
+- **What Code0 did:** read `duplicate.js`, searched the repo for every caller (10 tool calls, about 46 s) and explained:
+  - the four steps (normalise, then keywords, then a score of 0.7 × keyword overlap + 0.3 × trigram Dice, then a 0.5 threshold)
+  - why a MongoDB text index was not used: it cannot match "log in" with "login"
+  - all five places the logic is used: `similarIssues`, `scanDuplicates`, the mark/unlink/not-duplicate endpoints, the debounced check in `IssueForm`, and the suggestions in `MarkDuplicateModal`
+- **What I checked:** I opened each file and line it cited, and they were all correct.
+- **Outcome:** a clear map of the feature. Parts of it are reused in the [Design decisions](#design-decisions) section.
 
-### Activity 2: Planning a change (Planned mode)
-- **Task:**
-- **How Code0 helped:**
-- **What I verified myself:**
-- **Outcome:**
+![Activity 1](docs/screenshots/code0-1-explain.png)
 
-### Activity 3: Debugging
-- **Task:**
-- **How Code0 helped:**
-- **What I verified myself:**
-- **Outcome:**
+### Activity 2: Code review (security and correctness)
+- **Prompt:** *"Review `server/src/controllers/issueController.js` for security and correctness problems. Check access control, input validation and the status workflow. List real issues with file and line, and suggest fixes. Do not change any code yet."*
+- **What Code0 did:** read the controller, then followed the guards into `issue.routes.js`, `middleware/access.js`, `validators/index.js`, `utils/statusFlow.js` and `models/Issue.js` (12 tool calls, about 3 min). It confirmed that access control was sound: a non-member gets 404 on every route. It then reported four findings:
 
-### Activity 4: Refactoring
-- **Task:**
-- **How Code0 helped:**
-- **What I verified myself:**
-- **Outcome:**
+  | # | Severity | Finding |
+  |---|---|---|
+  | 1 | Medium: data integrity | `PATCH { resolution: null }` on a resolved issue **wiped its resolution**, leaving a resolved issue without a reason |
+  | 2 | Low | the board endpoint returned `createdBy` as an id, not a name |
+  | 3 | Low: performance | the duplicate check loaded *every* open issue with no limit, on each pause in typing |
+  | 4 | Low: performance | the `page` query had no maximum, so a huge value forces a huge MongoDB `skip` |
 
-### Activity 5: Testing
-- **Task:**
-- **How Code0 helped:**
-- **What I verified myself:**
-- **Outcome:**
+- **What I checked:** I traced each finding in the code. All four were real. Finding 1 was a genuine bug that my 85 tests had not caught. Finding 2 was harmless, because the board never shows the reporter, but it was cheap to fix.
+- **Outcome:** one real bug and three hardening fixes to make, which became Activity 3.
+
+![Activity 2](docs/screenshots/code0-2-review.png)
+
+### Activity 3: Fixing the findings, with a test (planned change)
+- **Prompt:** asked Code0 to fix all four findings and to add a Jest test proving fix 1, and to *show the plan first*.
+- **What Code0 did:** proposed a plan naming the three files and the exact lines to change. After I approved it, Code0:
+  - added a guard so that removing the resolution from a resolved or closed issue returns **422**
+  - populated `createdBy` on the board
+  - added `.limit(500)` to the similar-issues query
+  - capped `page` at 10000
+  - added a `resolution guard` test, then ran the issues suite (22/22 passing)
+- **What I checked:**
+  - I read the diff. The changes were small and in the right places.
+  - Code0 had only run the issues suite, so I ran the **whole** suite myself: **86/86 passing** (the earlier 85 plus the new test).
+- **Outcome:** the bug is fixed, and a regression test now protects it.
+
+| Plan | Result |
+|---|---|
+| ![Plan](docs/screenshots/code0-3-plan.png) | ![Result](docs/screenshots/code0-3-result.png) |
+
+![All tests passing](docs/screenshots/code0-3-tests.png)
+
+### Activity 4: Explaining the architecture and request flow
+- **Prompt:** *"Explain this project's architecture … then trace the full request flow when a user drags an issue from Open to In progress on the Kanban board, file by file. Do not change any code."*
+- **What Code0 did:** read through the client and server (33 tool calls) and produced an end-to-end diagram:
+  1. `BoardPage` drag-and-drop runs a `canMove` check, then an optimistic update, then `PATCH /api/issues/:id`.
+  2. The server runs `requireAuth`, then `loadIssue` (membership check), then the validators, then `updateIssue`.
+  3. `updateIssue` checks `canTransition`, records the move in the activity log, saves the issue, sends notifications and returns the populated issue.
+  4. The browser shows a toast.
+- **What I checked:** I followed the same path through the code. The order of the middleware matches `issue.routes.js`.
+- **Outcome:** the diagram matches the [Architecture](#architecture) section, and it is useful for explaining the request lifecycle.
+
+![Activity 4](docs/screenshots/code0-4-architecture.png)
 
 ### Reflection
-_What worked well with Code0, what did not, and where you had to rely on your own judgement._
+- **What worked well:**
+  - Code0 was strongest at reading across many files to answer "how does this work?", and its file and line references were accurate.
+  - The review found a real bug that my tests had missed.
+  - The *asks first* plan step meant nothing changed without my approval.
+- **Where I had to step in:**
+  - Fixing the API-billing setup problem.
+  - Checking that each finding was real before approving fixes; one finding mattered much less than the others.
+  - Running the full test suite rather than trusting Code0's partial run.
+- **Lesson:** use Code0 to explore and propose changes quickly, but always verify its output against the code and the tests before accepting it.
 
 ---
 
@@ -385,7 +430,7 @@ The API tests use `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017/devlog_te
 | Issues | create with bug fields, validation (422), assignee must be a member, read with permissions, update with activity log, comments |
 | Delete rule | creator can delete, owner can delete, other member gets 403 |
 | Access control | a non-member gets 404 on **every** issue and project route, no token gets 401, a malformed id gets 404 rather than a crash |
-| Status workflow | the full path is logged, an invalid jump gets 422, resolving needs a resolution, reopening clears it |
+| Status workflow | the full path is logged, an invalid jump gets 422, resolving needs a resolution, reopening clears it, a resolved issue cannot lose its resolution |
 | Listing | filters, "unassigned", search, regex characters in search, priority sort, **totals that match the active filter**, invalid filter (422) |
 | Duplicates | finds similar open issues in the same project only, ignores closed issues |
 | Stats | counts by status and priority, open issues by assignee, average resolve time, KPIs, attention list, recent activity order, **no password hashes in the response** |
@@ -418,6 +463,7 @@ The API tests use `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017/devlog_te
 - [ ] Open Analytics; export CSV from the issues page and open it in Excel
 - [ ] Switch dark/light mode and refresh (choice is remembered)
 - [ ] Duplicate Detective: link the suggested login pair, then unlink it; mark a pair "Not a duplicate"
+- [x] Time Machine: Replay, Start and Now step through history. **Bug found while testing:** on an issue with only one event the buttons did nothing and gave no explanation. **Fixed:** the controls are now disabled and a note explains why.
 - [ ] Time Machine: open "Login button not responding", press Replay, drag the slider, use ← →
 - [ ] Team Pulse: check the load gauges; on the bug form, click Suggest next to Assignee
 - [ ] As a member, check you cannot delete someone else's issue or add members
