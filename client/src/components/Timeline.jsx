@@ -1,38 +1,43 @@
-import { RESOLUTION_LABEL, STATUS_LABEL, PRIORITY_LABEL } from '../utils/labels';
+import { PRIORITY_LABEL, RESOLUTION_LABEL, STATUS_LABEL } from '../utils/labels';
 import { formatDate, timeAgo } from '../utils/format';
+import Icon from './Icon';
 
-function describe(entry) {
+const ICON = { created: 'bug', status: 'circleDot', assignee: 'user', priority: 'flag', comment: 'message' };
+
+function describe(entry, resolution) {
   switch (entry.type) {
     case 'created':
       return 'reported this issue';
     case 'status':
       return (
         <>
-          changed status from <b>{STATUS_LABEL[entry.from]}</b> to <b>{STATUS_LABEL[entry.to]}</b>
+          moved this from <span className={`chip status-${entry.from}`}>{STATUS_LABEL[entry.from]}</span> to{' '}
+          <span className={`chip status-${entry.to}`}>{STATUS_LABEL[entry.to]}</span>
+          {entry.to === 'resolved' && resolution && <span className="muted"> as {RESOLUTION_LABEL[resolution]}</span>}
         </>
       );
     case 'priority':
       return (
         <>
-          changed priority from <b>{PRIORITY_LABEL[entry.from]}</b> to <b>{PRIORITY_LABEL[entry.to]}</b>
+          changed priority to <span className={`chip priority-${entry.to}`}>{PRIORITY_LABEL[entry.to]}</span>
         </>
       );
     case 'assignee':
       if (!entry.to) return <>unassigned <b>{entry.from}</b></>;
-      if (!entry.from) return <>assigned this to <b>{entry.to}</b></>;
+      if (!entry.from) return <>assigned this to <span className="chip chip-person">@{entry.to}</span></>;
       return (
         <>
-          reassigned from <b>{entry.from}</b> to <b>{entry.to}</b>
+          reassigned from <b>{entry.from}</b> to <span className="chip chip-person">@{entry.to}</span>
         </>
       );
     case 'comment':
-      return 'commented';
+      return 'left a comment';
     default:
       return entry.type;
   }
 }
 
-/** The issue's history, newest first. */
+/** The issue's history, newest first, on a connected vertical line. */
 export default function Timeline({ activity, resolution }) {
   const entries = [...activity].reverse();
   return (
@@ -41,15 +46,15 @@ export default function Timeline({ activity, resolution }) {
       <ol className="timeline">
         {entries.map((entry) => (
           <li key={entry._id} className={`tl-${entry.type}`}>
-            <span className="tl-dot" aria-hidden="true" />
-            <div>
-              <strong>{entry.actor?.name || 'Someone'}</strong> {describe(entry)}
-              {entry.type === 'status' && entry.to === 'resolved' && resolution && (
-                <span className="muted"> ({RESOLUTION_LABEL[resolution]})</span>
-              )}
-              <div className="muted small" title={formatDate(entry.createdAt)}>
+            <span className="tl-icon">
+              <Icon name={ICON[entry.type] || 'activity'} size={14} />
+            </span>
+            <div className="tl-body">
+              <strong>{entry.actor?.name || 'Someone'}</strong> {describe(entry, resolution)}
+              <span className="muted small tl-time" title={formatDate(entry.createdAt)}>
+                {' '}
                 {timeAgo(entry.createdAt)}
-              </div>
+              </span>
             </div>
           </li>
         ))}

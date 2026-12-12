@@ -4,6 +4,7 @@ import useDebounce from '../hooks/useDebounce';
 import { PRIORITIES, PRIORITY_LABEL } from '../utils/labels';
 import { validateIssue } from '../utils/validate';
 import DuplicateWarning from './DuplicateWarning';
+import Icon from './Icon';
 import { Field } from './ui';
 
 // A stable default: a fresh {} on every render would re-run the effect below forever.
@@ -21,9 +22,22 @@ const EMPTY = {
   assignee: '',
 };
 
+/** A labelled writing section in the main column (Summary, Steps, ...). */
+function Section({ id, label, error, children }) {
+  return (
+    <div className={`doc-section ${error ? 'has-error' : ''}`}>
+      <label htmlFor={id}>{label}</label>
+      {children}
+      {error && <small className="field-error">{error}</small>}
+    </div>
+  );
+}
+
 /**
- * Create/edit form for an issue. When `checkDuplicates` is on, it looks for
- * similar open issues 400 ms after the user stops typing the title.
+ * Create/edit form for an issue, laid out like a document (inspired by
+ * Atono): writing on the left, properties on the right. When
+ * `checkDuplicates` is on, it looks for similar open issues 400 ms after
+ * the user stops typing the title.
  */
 export default function IssueForm({
   projectId,
@@ -73,14 +87,40 @@ export default function IssueForm({
   };
 
   return (
-    <form className="card form" onSubmit={handleSubmit} noValidate>
-      <Field label="Title *" htmlFor="title" error={errors.title}>
-        <input id="title" value={values.title} onChange={set('title')} maxLength={150} autoFocus placeholder="e.g. Login button not responding" />
-      </Field>
-      <DuplicateWarning matches={matches} />
+    <form className="issue-editor" onSubmit={handleSubmit} noValidate>
+      <div className="card editor-main">
+        <input
+          id="title"
+          className={`title-input ${errors.title ? 'invalid' : ''}`}
+          aria-label="Issue title"
+          placeholder="Enter title"
+          value={values.title}
+          onChange={set('title')}
+          maxLength={150}
+          autoFocus
+        />
+        {errors.title && <small className="field-error">{errors.title}</small>}
+        <DuplicateWarning matches={matches} />
 
-      <div className="grid-2">
-        <Field label="Priority" htmlFor="priority" error={errors.priority}>
+        <Section id="description" label="Summary" error={errors.description}>
+          <textarea id="description" rows={3} placeholder="What is going wrong?" value={values.description} onChange={set('description')} />
+        </Section>
+        <Section id="steps" label="Reproduction steps" error={errors.stepsToReproduce}>
+          <textarea id="steps" rows={4} placeholder={'1. Go to…\n2. Click…\n3. See error'} value={values.stepsToReproduce} onChange={set('stepsToReproduce')} />
+        </Section>
+        <div className="grid-2">
+          <Section id="expected" label="Expected behaviour" error={errors.expectedBehavior}>
+            <textarea id="expected" rows={3} placeholder="What should happen" value={values.expectedBehavior} onChange={set('expectedBehavior')} />
+          </Section>
+          <Section id="actual" label="Actual behaviour" error={errors.actualBehavior}>
+            <textarea id="actual" rows={3} placeholder="What actually happens" value={values.actualBehavior} onChange={set('actualBehavior')} />
+          </Section>
+        </div>
+      </div>
+
+      <aside className="card editor-side">
+        <h3>Properties</h3>
+        <Field label="Priority" htmlFor="priority" icon="flag" error={errors.priority}>
           <select id="priority" value={values.priority} onChange={set('priority')}>
             {PRIORITIES.map((p) => (
               <option key={p} value={p}>
@@ -89,7 +129,7 @@ export default function IssueForm({
             ))}
           </select>
         </Field>
-        <Field label="Assignee" htmlFor="assignee" error={errors.assignee}>
+        <Field label="Assignee" htmlFor="assignee" icon="user" error={errors.assignee}>
           <select id="assignee" value={values.assignee || ''} onChange={set('assignee')}>
             <option value="">Unassigned</option>
             {members.map((m) => (
@@ -99,41 +139,25 @@ export default function IssueForm({
             ))}
           </select>
         </Field>
-      </div>
-
-      <Field label="Description" htmlFor="description" error={errors.description}>
-        <textarea id="description" rows={3} value={values.description} onChange={set('description')} />
-      </Field>
-      <Field label="Steps to reproduce" htmlFor="steps" error={errors.stepsToReproduce} hint="Numbered steps help others see the bug quickly.">
-        <textarea id="steps" rows={3} value={values.stepsToReproduce} onChange={set('stepsToReproduce')} placeholder={'1. Go to…\n2. Click…\n3. See error'} />
-      </Field>
-      <div className="grid-2">
-        <Field label="Expected behaviour" htmlFor="expected" error={errors.expectedBehavior}>
-          <textarea id="expected" rows={2} value={values.expectedBehavior} onChange={set('expectedBehavior')} />
-        </Field>
-        <Field label="Actual behaviour" htmlFor="actual" error={errors.actualBehavior}>
-          <textarea id="actual" rows={2} value={values.actualBehavior} onChange={set('actualBehavior')} />
-        </Field>
-      </div>
-      <div className="grid-2">
-        <Field label="Environment" htmlFor="environment" error={errors.environment} hint="Browser, OS, device">
+        <Field label="Environment" htmlFor="environment" icon="monitor" error={errors.environment} hint="Browser, OS, device">
           <input id="environment" value={values.environment} onChange={set('environment')} placeholder="Chrome 131, Windows 11" />
         </Field>
-        <Field label="Linked PR / commit" htmlFor="linkedUrl" error={errors.linkedUrl}>
+        <Field label="Linked PR / commit" htmlFor="linkedUrl" icon="link" error={errors.linkedUrl}>
           <input id="linkedUrl" value={values.linkedUrl} onChange={set('linkedUrl')} placeholder="https://github.com/…" />
         </Field>
-      </div>
 
-      <div className="form-actions">
-        {onCancel && (
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>
-            Cancel
+        <div className="editor-actions">
+          <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
+            <Icon name={matches.length ? 'alert' : 'check'} size={16} />
+            {submitting ? 'Saving…' : matches.length ? `${submitLabel} anyway` : submitLabel}
           </button>
-        )}
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
-          {submitting ? 'Saving…' : matches.length ? `${submitLabel} anyway` : submitLabel}
-        </button>
-      </div>
+          {onCancel && (
+            <button type="button" className="btn btn-ghost btn-block" onClick={onCancel}>
+              Cancel
+            </button>
+          )}
+        </div>
+      </aside>
     </form>
   );
 }

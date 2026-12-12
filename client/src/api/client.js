@@ -1,6 +1,5 @@
 import axios from 'axios';
-
-export const TOKEN_KEY = 'devlog_token';
+import { tokenStore } from './token';
 
 const client = axios.create({
   baseURL: `${import.meta.env.VITE_API_URL || ''}/api`,
@@ -9,7 +8,7 @@ const client = axios.create({
 
 // Attach the JWT to every request.
 client.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_KEY);
+  const token = tokenStore.get();
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -22,7 +21,7 @@ client.interceptors.response.use(
     const status = error.response?.status;
     const url = error.config?.url || '';
     if (status === 401 && !url.startsWith('/auth/login') && !url.startsWith('/auth/register')) {
-      localStorage.removeItem(TOKEN_KEY);
+      tokenStore.clear();
       if (window.location.pathname !== '/login') {
         window.location.assign(`/login?expired=1&next=${encodeURIComponent(window.location.pathname)}`);
       }

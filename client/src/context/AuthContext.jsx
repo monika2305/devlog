@@ -1,36 +1,40 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { authApi } from '../api';
-import { TOKEN_KEY } from '../api/client';
+import { tokenStore } from '../api/token';
 
 const AuthContext = createContext(null);
 
 /**
- * Holds the logged-in user. On first load, if a token is saved, it asks the
- * API who that token belongs to, so a page refresh keeps you logged in.
+ * Holds the logged-in user. On first load, if a token is saved (see
+ * api/token.js and "Remember me"), it asks the API who that token belongs to.
  */
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(Boolean(localStorage.getItem(TOKEN_KEY)));
+  const [checking, setChecking] = useState(Boolean(tokenStore.get()));
 
   useEffect(() => {
-    if (!localStorage.getItem(TOKEN_KEY)) return;
+    if (!tokenStore.get()) return;
     authApi
       .me()
       .then(({ user: me }) => setUser(me))
-      .catch(() => localStorage.removeItem(TOKEN_KEY))
+      .catch(() => tokenStore.clear())
       .finally(() => setChecking(false));
   }, []);
 
-  const saveSession = useCallback(({ token, user: u }) => {
-    localStorage.setItem(TOKEN_KEY, token);
+  const saveSession = useCallback(({ token, user: u }, remember) => {
+    tokenStore.set(token, remember);
     setUser(u);
   }, []);
 
-  const login = useCallback(async (credentials) => saveSession(await authApi.login(credentials)), [saveSession]);
-  const register = useCallback(async (details) => saveSession(await authApi.register(details)), [saveSession]);
+  const login = useCallback(
+    async ({ remember = false, ...credentials }) => saveSession(await authApi.login(credentials), remember),
+    [saveSession]
+  );
+  // A new account is not remembered: the next visit asks for the password.
+  const register = useCallback(async (details) => saveSession(await authApi.register(details), false), [saveSession]);
 
   const logout = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY);
+    tokenStore.clear();
     setUser(null);
   }, []);
 

@@ -26,8 +26,10 @@ Small teams often track bugs in WhatsApp chats and spreadsheets. Bugs get lost, 
 ## Features
 
 ### Accounts
-- Register, log in and log out with JWT authentication.
-- You stay logged in after a page refresh. An expired session sends you back to the login page.
+- Register (with password confirmation and a strength meter), log in and log out with JWT authentication.
+- Show/hide password toggle.
+- **Remember me:** unticked (the default), you must log in again each time you open the app in a new browser session; a refresh in the same tab keeps you logged in. Ticked, you stay logged in on that device until you log out.
+- An expired or invalid session sends you back to the login page.
 
 ### Projects and teams
 - Create a project. The creator becomes its **owner**.
@@ -59,7 +61,7 @@ open ──► in-progress ──► resolved ──► closed
 | closed | open (reopen) |
 
 - An invalid jump, such as open → closed, is rejected with a clear message.
-- The UI only offers the valid next steps.
+- The issue page shows a **workflow stepper** (Open → In progress → Resolved → Closed) and only offers the valid next actions, such as "Start progress", "Resolve", "Stop progress" or "Reopen".
 - Resolving an issue requires a **resolution**: fixed, can't reproduce, duplicate or won't fix. Reopening clears it.
 
 ### Duplicate detection
@@ -69,11 +71,12 @@ While you type a new issue's title, DevLog checks the project's open issues and 
 - "Unable to log in"
 - "Login functionality broken"
 
-The warning never blocks you: if it is a different bug, you can still create it. See [Design decisions](#design-decisions) for how it works.
+Each match shows a similarity percentage, its status and its assignee in a collapsible "Possible duplicates" panel. The warning never blocks you: if it is a different bug, you can still create it. See [Design decisions](#design-decisions) for how it works.
 
 ### Finding issues
-- Filter by status, priority and assignee (including "Assigned to me" and "Unassigned").
-- Search titles, and sort by newest, oldest, highest priority or recently updated.
+- **Status tabs with counts** (All, Open, In progress, Resolved, Closed).
+- Filter by priority and assignee (including "Me" and "Unassigned"), and search titles.
+- Click the Priority, Created or Updated column headers to sort.
 - Pagination. Filters are kept in the URL, so a filtered view can be bookmarked or shared.
 
 ### Collaboration and history
@@ -81,9 +84,17 @@ The warning never blocks you: if it is a different bug, you can still create it.
 - An **activity timeline** records who created the issue and who changed its status, assignee or priority, and when.
 
 ### Dashboard
-- Total issues, unfinished issues and critical unfinished issues.
-- Issues by status, unfinished issues by priority, and unfinished issues by assignee.
-- **Average time to resolve.**
+- **KPI cards:** total issues, in progress, high priority (with the critical count), unassigned, completion rate and **average time to resolve**. Each card links to the matching filtered issue list.
+- **Status distribution** donut chart (plain SVG, no chart library).
+- **Workload:** unfinished issues per teammate and per priority.
+- **Attention required:** flags urgent issues nobody owns, critical issues not started, and unfinished issues with no update for 3+ days.
+- **Recent activity** feed across the whole project.
+
+### Interface
+- Sidebar navigation with the current project's Dashboard, Issues, Report a bug and Members pages.
+- Two-column bug report form: writing on the left, properties (priority, assignee, environment, linked PR) on the right.
+- Activity timeline with an icon for each kind of event on a connected line.
+- Responsive layout for smaller screens.
 
 ---
 
@@ -143,10 +154,10 @@ devlog/
 ├── client/
 │   └── src/
 │       ├── api/           Axios instance and all API calls
-│       ├── context/       AuthContext (session handling)
-│       ├── hooks/         useIssues, useDebounce
-│       ├── pages/         Auth, Projects, Dashboard, Issues, NewIssue, IssueDetail
-│       ├── components/    IssueForm, DuplicateWarning, Filters, IssueTable, Timeline, ...
+│       ├── context/       AuthContext (session), ProjectContext (current project for the sidebar)
+│       ├── hooks/         useIssues, useProject, useDebounce
+│       ├── pages/         Auth, Projects, Dashboard, Issues, NewIssue, IssueDetail, Members
+│       ├── components/    AppShell, IssueForm, DuplicateWarning, WorkflowStepper, DonutChart, Timeline, Icon, ...
 │       └── utils/         labels, validation, formatting, error helpers
 └── docs/screenshots/
 ```
@@ -317,13 +328,13 @@ The API tests use `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017/devlog_te
 | Status workflow | the full path is logged, an invalid jump gets 422, resolving needs a resolution, reopening clears it |
 | Listing | filters, "unassigned", search, regex characters in search, priority sort, **totals that match the active filter**, invalid filter (422) |
 | Duplicates | finds similar open issues in the same project only, ignores closed issues |
-| Stats | counts by status and priority, open issues by assignee, average resolve time |
+| Stats | counts by status and priority, open issues by assignee, average resolve time, KPIs, attention list, recent activity order, **no password hashes in the response** |
 | Unit | every allowed and blocked status transition, the three "login" reports match each other, unrelated titles do not, typo tolerance |
 
 ### Manual checks
 > _TODO (Monika): tick these off as you test the UI yourself, and note any bug you find and fix._
 
-- [ ] Register, log in, refresh the page (still logged in), log out
+- [ ] Register (try mismatched passwords), log in, refresh the page (still logged in), log out
 - [ ] Create a project; add a member by email; try an unknown email; remove a member
 - [ ] Report a bug and see the duplicate warning; create it anyway
 - [ ] Filter, search, sort and paginate the issue list; use the browser back button
@@ -349,7 +360,7 @@ All endpoints except register and login need an `Authorization: Bearer <token>` 
 | GET | `/api/projects/:id` | Project with members | Member |
 | POST | `/api/projects/:id/members` | Add a member by email | Owner |
 | DELETE | `/api/projects/:id/members/:userId` | Remove a member | Owner |
-| GET | `/api/projects/:id/stats` | Dashboard numbers | Member |
+| GET | `/api/projects/:id/stats` | Dashboard numbers: counts, KPIs, attention list, recent activity (one `$facet` aggregation) | Member |
 | GET | `/api/projects/:id/issues` | List issues: `status`, `priority`, `assignee` (id, `me`, `unassigned`), `search`, `sort`, `page`, `limit` | Member |
 | POST | `/api/projects/:id/issues` | Create an issue | Member |
 | GET | `/api/projects/:id/issues/similar?title=` | Duplicate check | Member |
@@ -401,7 +412,7 @@ Small teams have tens or hundreds of open issues, so comparing them in Node take
 
 **How does login work (JWT flow)?**
 1. The user logs in. The server checks the bcrypt hash and signs a JWT containing the user id.
-2. The client stores the token in `localStorage`.
+2. The client stores the token in `sessionStorage`, or in `localStorage` if "Remember me" is ticked (`client/src/api/token.js`).
 3. An Axios interceptor adds `Authorization: Bearer <token>` to every request.
 4. The `requireAuth` middleware verifies the token and loads the user.
 5. On a page refresh, the client calls `/api/auth/me` to restore the session.
@@ -418,7 +429,7 @@ Small teams have tens or hundreds of open issues, so comparing them in Node take
 - **Members are added by email without an invitation**, and the person must already have an account.
 - **Search covers issue titles only**, not descriptions or comments.
 - **Duplicate detection matches words, not meaning** (see above).
-- **The JWT is stored in `localStorage`**, which is simple but readable by any script on the page. An httpOnly cookie would be safer in production.
+- **The JWT is stored in browser storage** (`sessionStorage`, or `localStorage` with "Remember me"), which is simple but readable by any script on the page. An httpOnly cookie would be safer in production.
 - **There is no way to log out of all devices** or revoke a token before it expires.
 - **No Kanban board.** The status workflow is driven from the issue page.
 

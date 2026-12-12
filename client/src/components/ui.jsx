@@ -1,4 +1,6 @@
+import { colorFor } from '../utils/colors';
 import { PRIORITY_LABEL, RESOLUTION_LABEL, STATUS_LABEL } from '../utils/labels';
+import Icon from './Icon';
 
 /* Small shared building blocks. */
 
@@ -15,7 +17,9 @@ export function ErrorBanner({ message, onRetry }) {
   if (!message) return null;
   return (
     <div className="banner banner-error" role="alert">
-      <span>{message}</span>
+      <span className="banner-text">
+        <Icon name="alert" size={16} /> {message}
+      </span>
       {onRetry && (
         <button type="button" className="btn btn-small" onClick={onRetry}>
           Try again
@@ -25,21 +29,43 @@ export function ErrorBanner({ message, onRetry }) {
   );
 }
 
-export function EmptyState({ title, children }) {
+export function EmptyState({ icon = 'folder', title, children }) {
   return (
     <div className="empty">
+      <span className="empty-icon">
+        <Icon name={icon} size={26} />
+      </span>
       <p className="empty-title">{title}</p>
       {children}
     </div>
   );
 }
 
+const STATUS_ICON = { open: 'circle', 'in-progress': 'circleDot', resolved: 'checkCircle', closed: 'check' };
+
 export function StatusBadge({ status }) {
-  return <span className={`badge status-${status}`}>{STATUS_LABEL[status] || status}</span>;
+  return (
+    <span className={`badge status-${status}`}>
+      <Icon name={STATUS_ICON[status] || 'circle'} size={12} strokeWidth={2.5} />
+      {STATUS_LABEL[status] || status}
+    </span>
+  );
 }
 
+const PRIORITY_BARS = { low: 1, medium: 2, high: 3, critical: 4 };
+
 export function PriorityBadge({ priority }) {
-  return <span className={`badge priority-${priority}`}>{PRIORITY_LABEL[priority] || priority}</span>;
+  const level = PRIORITY_BARS[priority] || 0;
+  return (
+    <span className={`badge priority-${priority}`}>
+      <span className="prio-bars" aria-hidden="true">
+        {[1, 2, 3, 4].map((n) => (
+          <i key={n} className={n <= level ? 'on' : ''} style={{ height: `${3 + n * 2}px` }} />
+        ))}
+      </span>
+      {PRIORITY_LABEL[priority] || priority}
+    </span>
+  );
 }
 
 export function ResolutionBadge({ resolution }) {
@@ -47,19 +73,27 @@ export function ResolutionBadge({ resolution }) {
   return <span className="badge resolution">{RESOLUTION_LABEL[resolution] || resolution}</span>;
 }
 
-/** A labelled form field with an inline error message. */
-export function Field({ label, error, hint, htmlFor, children }) {
+/** A labelled form field with an optional leading icon and an inline error. */
+export function Field({ label, error, hint, htmlFor, icon, trailing, children }) {
   return (
     <div className={`field ${error ? 'has-error' : ''}`}>
-      <label htmlFor={htmlFor}>{label}</label>
-      {children}
+      {label && <label htmlFor={htmlFor}>{label}</label>}
+      <div className={`field-control ${icon ? 'with-icon' : ''} ${trailing ? 'with-trailing' : ''}`}>
+        {icon && (
+          <span className="field-icon">
+            <Icon name={icon} size={16} />
+          </span>
+        )}
+        {children}
+        {trailing && <span className="field-trailing">{trailing}</span>}
+      </div>
       {hint && !error && <small className="hint">{hint}</small>}
       {error && <small className="field-error">{error}</small>}
     </div>
   );
 }
 
-export function Avatar({ name }) {
+export function Avatar({ name, size = 30 }) {
   const initials = (name || '?')
     .split(' ')
     .map((p) => p[0])
@@ -67,8 +101,33 @@ export function Avatar({ name }) {
     .join('')
     .toUpperCase();
   return (
-    <span className="avatar" title={name} aria-hidden="true">
+    <span
+      className="avatar"
+      title={name}
+      aria-hidden="true"
+      style={{ width: size, height: size, fontSize: size * 0.38, background: colorFor(name) }}
+    >
       {initials}
+    </span>
+  );
+}
+
+/** Avatar + name, or a dashed "Unassigned" placeholder. */
+export function Person({ user, size = 24 }) {
+  if (!user) {
+    return (
+      <span className="person muted">
+        <span className="avatar avatar-empty" style={{ width: size, height: size }}>
+          <Icon name="user" size={size * 0.55} />
+        </span>
+        Unassigned
+      </span>
+    );
+  }
+  return (
+    <span className="person">
+      <Avatar name={user.name} size={size} />
+      {user.name}
     </span>
   );
 }

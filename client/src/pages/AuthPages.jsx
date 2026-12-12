@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import Icon from '../components/Icon';
 import { Field } from '../components/ui';
+import { useAuth } from '../context/AuthContext';
 import { getErrorMessage, getFieldErrors } from '../utils/errors';
-import { validateLogin, validateRegister } from '../utils/validate';
+import { passwordStrength, validateLogin, validateRegister } from '../utils/validate';
 
 /** Shared form logic for login and register. */
 function useAuthForm(initial, validator, action) {
@@ -15,7 +16,8 @@ function useAuthForm(initial, validator, action) {
   const navigate = useNavigate();
 
   const set = (field) => (e) => {
-    setValues((v) => ({ ...v, [field]: e.target.value }));
+    const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    setValues((v) => ({ ...v, [field]: value }));
     setErrors((errs) => ({ ...errs, [field]: undefined }));
     setFormError('');
   };
@@ -41,66 +43,161 @@ function useAuthForm(initial, validator, action) {
   return { values, errors, formError, busy, set, submit, expired: params.get('expired') };
 }
 
-export function LoginPage() {
-  const { user, login } = useAuth();
-  const f = useAuthForm({ email: '', password: '' }, validateLogin, login);
-  if (user) return <Navigate to="/" replace />;
-
+function PasswordToggle({ shown, onToggle }) {
   return (
-    <div className="auth-page">
-      <form className="card auth-card" onSubmit={f.submit} noValidate>
-        <h1>Log in to DevLog</h1>
-        <p className="muted">Track your team&apos;s bugs in one place.</p>
-        {f.expired && !f.formError && <div className="banner">Your session ended. Please log in again.</div>}
-        {f.formError && <div className="banner banner-error" role="alert">{f.formError}</div>}
+    <button type="button" className="icon-btn" onClick={onToggle} aria-label={shown ? 'Hide password' : 'Show password'}>
+      <Icon name={shown ? 'eyeOff' : 'eye'} size={17} />
+    </button>
+  );
+}
 
-        <Field label="Email" htmlFor="email" error={f.errors.email}>
-          <input id="email" type="email" autoComplete="email" value={f.values.email} onChange={f.set('email')} autoFocus />
-        </Field>
-        <Field label="Password" htmlFor="password" error={f.errors.password}>
-          <input id="password" type="password" autoComplete="current-password" value={f.values.password} onChange={f.set('password')} />
-        </Field>
-
-        <button type="submit" className="btn btn-primary btn-block" disabled={f.busy}>
-          {f.busy ? 'Logging in…' : 'Log in'}
-        </button>
-        <p className="muted center">
-          New here? <Link to="/register">Create an account</Link>
-        </p>
-      </form>
+/** Two-panel layout: brand story on the left, form on the right. */
+function AuthLayout({ children }) {
+  return (
+    <div className="auth-layout">
+      <section className="auth-brand">
+        <div className="brand brand-light">
+          <span className="brand-mark">
+            <Icon name="bug" size={18} />
+          </span>
+          DevLog
+        </div>
+        <div className="auth-pitch">
+          <h2>Stop losing bugs in group chats.</h2>
+          <p>One place for your team to report, assign and close issues, with nothing to set up.</p>
+          <ul>
+            <li><Icon name="copy" size={16} /> Warns you before you report a duplicate</li>
+            <li><Icon name="activity" size={16} /> Full history of who changed what</li>
+            <li><Icon name="checkCircle" size={16} /> Clear workflow from open to closed</li>
+          </ul>
+        </div>
+        <p className="auth-foot">Built for student and small dev teams.</p>
+      </section>
+      <section className="auth-form-side">{children}</section>
     </div>
   );
 }
 
-export function RegisterPage() {
-  const { user, register } = useAuth();
-  const f = useAuthForm({ name: '', email: '', password: '' }, validateRegister, register);
+export function LoginPage() {
+  const { user, login } = useAuth();
+  const [showPassword, setShowPassword] = useState(false);
+  const f = useAuthForm({ email: '', password: '', remember: false }, validateLogin, login);
   if (user) return <Navigate to="/" replace />;
 
   return (
-    <div className="auth-page">
-      <form className="card auth-card" onSubmit={f.submit} noValidate>
-        <h1>Create your account</h1>
+    <AuthLayout>
+      <form className="auth-card" onSubmit={f.submit} noValidate>
+        <h1 className="underlined">Log in</h1>
+        <p className="muted">Welcome back. Pick up where your team left off.</p>
+        {f.expired && !f.formError && <div className="banner">Your session ended. Please log in again.</div>}
+        {f.formError && <div className="banner banner-error" role="alert">{f.formError}</div>}
+
+        <Field label="Email" htmlFor="email" icon="mail" error={f.errors.email}>
+          <input id="email" type="email" placeholder="you@college.edu" autoComplete="email" value={f.values.email} onChange={f.set('email')} autoFocus />
+        </Field>
+        <Field
+          label="Password"
+          htmlFor="password"
+          icon="lock"
+          error={f.errors.password}
+          trailing={<PasswordToggle shown={showPassword} onToggle={() => setShowPassword((s) => !s)} />}
+        >
+          <input
+            id="password"
+            type={showPassword ? 'text' : 'password'}
+            placeholder="Your password"
+            autoComplete="current-password"
+            value={f.values.password}
+            onChange={f.set('password')}
+          />
+        </Field>
+
+        <label className="checkbox">
+          <input type="checkbox" checked={f.values.remember} onChange={f.set('remember')} />
+          Remember me on this device
+        </label>
+
+        <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={f.busy}>
+          {f.busy ? 'Logging in…' : 'Log in'}
+        </button>
+        <p className="muted center">
+          Don&apos;t have an account? <Link to="/register">Sign up now</Link>
+        </p>
+        <div className="demo-hint">
+          <Icon name="sparkles" size={14} /> Demo: <code>monika@devlog.dev</code> / <code>Password123</code>
+        </div>
+      </form>
+    </AuthLayout>
+  );
+}
+
+const STRENGTH = ['Too short', 'Weak', 'Fair', 'Good', 'Strong'];
+
+export function RegisterPage() {
+  const { user, register } = useAuth();
+  const [showPassword, setShowPassword] = useState(false);
+  // confirmPassword is checked in the browser only; the API never receives it.
+  const f = useAuthForm(
+    { name: '', email: '', password: '', confirmPassword: '' },
+    validateRegister,
+    ({ name, email, password }) => register({ name, email, password })
+  );
+  if (user) return <Navigate to="/" replace />;
+  const strength = passwordStrength(f.values.password);
+
+  return (
+    <AuthLayout>
+      <form className="auth-card" onSubmit={f.submit} noValidate>
+        <h1 className="underlined">Create your account</h1>
         <p className="muted">Free, no setup. Start tracking bugs in a minute.</p>
         {f.formError && <div className="banner banner-error" role="alert">{f.formError}</div>}
 
-        <Field label="Name" htmlFor="name" error={f.errors.name}>
-          <input id="name" autoComplete="name" value={f.values.name} onChange={f.set('name')} autoFocus />
+        <Field label="Name" htmlFor="name" icon="user" error={f.errors.name}>
+          <input id="name" placeholder="Your name" autoComplete="name" value={f.values.name} onChange={f.set('name')} autoFocus />
         </Field>
-        <Field label="Email" htmlFor="email" error={f.errors.email}>
-          <input id="email" type="email" autoComplete="email" value={f.values.email} onChange={f.set('email')} />
+        <Field label="Email" htmlFor="email" icon="mail" error={f.errors.email}>
+          <input id="email" type="email" placeholder="you@college.edu" autoComplete="email" value={f.values.email} onChange={f.set('email')} />
         </Field>
-        <Field label="Password" htmlFor="password" error={f.errors.password} hint="At least 8 characters, with a letter and a number">
-          <input id="password" type="password" autoComplete="new-password" value={f.values.password} onChange={f.set('password')} />
+        <Field
+          label="Password"
+          htmlFor="password"
+          icon="lock"
+          error={f.errors.password}
+          trailing={<PasswordToggle shown={showPassword} onToggle={() => setShowPassword((s) => !s)} />}
+        >
+          <input
+            id="password"
+            type={showPassword ? 'text' : 'password'}
+            placeholder="At least 8 characters, with a number"
+            autoComplete="new-password"
+            value={f.values.password}
+            onChange={f.set('password')}
+          />
+        </Field>
+        {f.values.password && (
+          <div className={`strength strength-${strength}`} aria-live="polite">
+            <span className="strength-bar"><i /><i /><i /><i /></span>
+            <span className="small muted">{STRENGTH[strength]}</span>
+          </div>
+        )}
+        <Field label="Confirm password" htmlFor="confirmPassword" icon="lock" error={f.errors.confirmPassword}>
+          <input
+            id="confirmPassword"
+            type={showPassword ? 'text' : 'password'}
+            placeholder="Type it again"
+            autoComplete="new-password"
+            value={f.values.confirmPassword}
+            onChange={f.set('confirmPassword')}
+          />
         </Field>
 
-        <button type="submit" className="btn btn-primary btn-block" disabled={f.busy}>
-          {f.busy ? 'Creating account…' : 'Create account'}
+        <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={f.busy}>
+          {f.busy ? 'Creating account…' : 'Register now'}
         </button>
         <p className="muted center">
           Already have an account? <Link to="/login">Log in</Link>
         </p>
       </form>
-    </div>
+    </AuthLayout>
   );
 }

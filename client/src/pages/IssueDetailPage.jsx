@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { issueApi, projectApi } from '../api';
+import { issueApi } from '../api';
 import Comments from '../components/Comments';
+import Icon from '../components/Icon';
 import IssueForm from '../components/IssueForm';
 import Timeline from '../components/Timeline';
-import { ErrorBanner, PriorityBadge, ResolutionBadge, Spinner, StatusBadge } from '../components/ui';
+import WorkflowStepper from '../components/WorkflowStepper';
+import { ErrorBanner, Person, PriorityBadge, ResolutionBadge, Spinner, StatusBadge } from '../components/ui';
+import useProject from '../hooks/useProject';
 import { getErrorMessage, getFieldErrors } from '../utils/errors';
-import { formatDate } from '../utils/format';
-import { PRIORITIES, PRIORITY_LABEL, RESOLUTIONS, RESOLUTION_LABEL, STATUS_LABEL } from '../utils/labels';
+import { formatDate, timeAgo } from '../utils/format';
+import { PRIORITIES, PRIORITY_LABEL, RESOLUTIONS, RESOLUTION_LABEL } from '../utils/labels';
 
 function Section({ title, text }) {
   if (!text) return null;
@@ -23,7 +26,6 @@ export default function IssueDetailPage() {
   const { issueId } = useParams();
   const navigate = useNavigate();
   const [data, setData] = useState(null); // { issue, allowedNextStatuses, canDelete }
-  const [project, setProject] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [editing, setEditing] = useState(false);
@@ -31,13 +33,12 @@ export default function IssueDetailPage() {
   const [saving, setSaving] = useState(false);
   const [pendingResolve, setPendingResolve] = useState(false);
   const [resolution, setResolution] = useState('fixed');
+  const { project, error: projectError } = useProject(data?.issue.project);
 
   const load = useCallback(async () => {
     setLoadError('');
     try {
-      const result = await issueApi.get(issueId);
-      setData(result);
-      setProject(await projectApi.get(result.issue.project));
+      setData(await issueApi.get(issueId));
     } catch (err) {
       setLoadError(getErrorMessage(err));
     }
@@ -63,7 +64,7 @@ export default function IssueDetailPage() {
     }
   };
 
-  const changeStatus = (status) => {
+  const move = (status) => {
     if (status === 'resolved') {
       setPendingResolve(true); // ask for a resolution first
       return;
@@ -97,16 +98,22 @@ export default function IssueDetailPage() {
     }
   };
 
-  if (loadError) return <div className="page"><ErrorBanner message={loadError} onRetry={load} /></div>;
+  const failure = loadError || projectError;
+  if (failure) return <div className="page"><ErrorBanner message={failure} onRetry={load} /></div>;
   if (!data || !project) return <Spinner />;
 
   const { issue, allowedNextStatuses, canDelete } = data;
+  const hasDetails = issue.description || issue.stepsToReproduce || issue.expectedBehavior || issue.actualBehavior;
 
   return (
     <div className="page">
-      <Link to={`/projects/${project._id}/issues`} className="crumb">
-        ← {project.name} issues
-      </Link>
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <Link to={`/projects/${project._id}`}>{project.name}</Link>
+        <span>/</span>
+        <Link to={`/projects/${project._id}/issues`}>Issues</Link>
+        <span>/</span>
+        <span>#{issue._id.slice(-5)}</span>
+      </nav>
 
       <div className="issue-head">
         <div>
@@ -115,141 +122,153 @@ export default function IssueDetailPage() {
             <StatusBadge status={issue.status} />
             <PriorityBadge priority={issue.priority} />
             <ResolutionBadge resolution={issue.resolution} />
+            <span className="muted small">
+              Reported by <b>{issue.createdBy?.name}</b> {timeAgo(issue.createdAt)}
+            </span>
           </div>
-          <p className="muted small">
-            Reported by {issue.createdBy?.name} on {formatDate(issue.createdAt)}
-          </p>
         </div>
-        <div className="issue-head-actions">
-          {!editing && (
+        {!editing && (
+          <div className="issue-head-actions">
             <button type="button" className="btn" onClick={() => setEditing(true)}>
-              Edit
+              <Icon name="edit" size={15} /> Edit
             </button>
-          )}
-          {canDelete && (
-            <button type="button" className="btn btn-danger" onClick={remove}>
-              Delete
-            </button>
-          )}
-        </div>
+            {canDelete && (
+              <button type="button" className="btn btn-danger" onClick={remove}>
+                <Icon name="trash" size={15} /> Delete
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <ErrorBanner message={actionError} />
 
-      <div className="detail-grid">
-        <div className="detail-main">
-          {editing ? (
-            <IssueForm
-              projectId={project._id}
-              members={project.members}
-              excludeId={issue._id}
-              checkDuplicates={false}
-              initial={{
-                title: issue.title,
-                description: issue.description,
-                stepsToReproduce: issue.stepsToReproduce,
-                expectedBehavior: issue.expectedBehavior,
-                actualBehavior: issue.actualBehavior,
-                environment: issue.environment,
-                linkedUrl: issue.linkedUrl,
-                priority: issue.priority,
-                assignee: issue.assignee?._id || '',
-              }}
-              submitLabel="Save changes"
-              serverErrors={fieldErrors}
-              submitting={saving}
-              onSubmit={saveEdit}
-              onCancel={() => setEditing(false)}
-            />
-          ) : (
-            <section className="card">
-              <Section title="Description" text={issue.description} />
-              <Section title="Steps to reproduce" text={issue.stepsToReproduce} />
-              <div className="grid-2">
-                <Section title="Expected behaviour" text={issue.expectedBehavior} />
-                <Section title="Actual behaviour" text={issue.actualBehavior} />
-              </div>
-              <Section title="Environment" text={issue.environment} />
-              {issue.linkedUrl && (
-                <div className="detail-section">
-                  <h3>Linked PR / commit</h3>
-                  <a href={issue.linkedUrl} target="_blank" rel="noreferrer">
-                    {issue.linkedUrl}
-                  </a>
-                </div>
-              )}
-              {!issue.description && !issue.stepsToReproduce && !issue.expectedBehavior && !issue.actualBehavior && (
-                <p className="muted">No details yet. Click Edit to add steps to reproduce.</p>
-              )}
-            </section>
-          )}
-          <Comments comments={issue.comments} onAdd={addComment} />
-        </div>
+      {editing ? (
+        <IssueForm
+          projectId={project._id}
+          members={project.members}
+          excludeId={issue._id}
+          checkDuplicates={false}
+          initial={{
+            title: issue.title,
+            description: issue.description,
+            stepsToReproduce: issue.stepsToReproduce,
+            expectedBehavior: issue.expectedBehavior,
+            actualBehavior: issue.actualBehavior,
+            environment: issue.environment,
+            linkedUrl: issue.linkedUrl,
+            priority: issue.priority,
+            assignee: issue.assignee?._id || '',
+          }}
+          submitLabel="Save changes"
+          serverErrors={fieldErrors}
+          submitting={saving}
+          onSubmit={saveEdit}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <>
+          <WorkflowStepper status={issue.status} allowed={allowedNextStatuses} onMove={move} disabled={saving} />
 
-        <aside className="detail-side">
-          <section className="card">
-            <h2>Workflow</h2>
-            <p className="muted small">Current status: <b>{STATUS_LABEL[issue.status]}</b></p>
-            {pendingResolve ? (
-              <div className="resolve-box">
-                <label htmlFor="resolution">How was it resolved?</label>
-                <select id="resolution" value={resolution} onChange={(e) => setResolution(e.target.value)}>
-                  {RESOLUTIONS.map((r) => (
-                    <option key={r} value={r}>
-                      {RESOLUTION_LABEL[r]}
-                    </option>
-                  ))}
-                </select>
-                <div className="form-actions">
-                  <button type="button" className="btn btn-ghost btn-small" onClick={() => setPendingResolve(false)}>
-                    Cancel
-                  </button>
-                  <button type="button" className="btn btn-primary btn-small" onClick={confirmResolve} disabled={saving}>
-                    Mark resolved
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="status-actions">
-                {allowedNextStatuses.map((s) => (
-                  <button key={s} type="button" className="btn btn-small" disabled={saving} onClick={() => changeStatus(s)}>
-                    Move to {STATUS_LABEL[s]}
+          {pendingResolve && (
+            <div className="card resolve-box">
+              <label htmlFor="resolution">
+                <Icon name="checkCircle" size={16} /> How was it resolved?
+              </label>
+              <div className="resolve-options">
+                {RESOLUTIONS.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    className={`option ${resolution === r ? 'selected' : ''}`}
+                    onClick={() => setResolution(r)}
+                    aria-pressed={resolution === r}
+                  >
+                    {RESOLUTION_LABEL[r]}
                   </button>
                 ))}
               </div>
-            )}
-          </section>
+              <div className="form-actions">
+                <button type="button" className="btn btn-ghost btn-small" onClick={() => setPendingResolve(false)}>Cancel</button>
+                <button type="button" className="btn btn-primary btn-small" onClick={confirmResolve} disabled={saving}>Mark resolved</button>
+              </div>
+            </div>
+          )}
 
-          <section className="card">
-            <h2>Details</h2>
-            <label htmlFor="side-priority" className="small muted">Priority</label>
-            <select id="side-priority" value={issue.priority} disabled={saving} onChange={(e) => update({ priority: e.target.value })}>
-              {PRIORITIES.map((p) => (
-                <option key={p} value={p}>
-                  {PRIORITY_LABEL[p]}
-                </option>
-              ))}
-            </select>
-            <label htmlFor="side-assignee" className="small muted">Assignee</label>
-            <select
-              id="side-assignee"
-              value={issue.assignee?._id || ''}
-              disabled={saving}
-              onChange={(e) => update({ assignee: e.target.value || null })}
-            >
-              <option value="">Unassigned</option>
-              {project.members.map((m) => (
-                <option key={m._id} value={m._id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-            {issue.resolvedAt && <p className="muted small">Resolved {formatDate(issue.resolvedAt)}</p>}
-          </section>
+          <div className="detail-grid">
+            <div className="detail-main">
+              <section className="card">
+                <Section title="Summary" text={issue.description} />
+                <Section title="Reproduction steps" text={issue.stepsToReproduce} />
+                <div className="grid-2 expected-actual">
+                  {issue.expectedBehavior && (
+                    <div className="ea ea-expected">
+                      <h3><Icon name="check" size={14} /> Expected</h3>
+                      <p className="pre">{issue.expectedBehavior}</p>
+                    </div>
+                  )}
+                  {issue.actualBehavior && (
+                    <div className="ea ea-actual">
+                      <h3><Icon name="alert" size={14} /> Actual</h3>
+                      <p className="pre">{issue.actualBehavior}</p>
+                    </div>
+                  )}
+                </div>
+                {!hasDetails && <p className="muted">No details yet. Click Edit to add reproduction steps.</p>}
+              </section>
+              <Comments comments={issue.comments} onAdd={addComment} />
+            </div>
 
-          <Timeline activity={issue.activity} resolution={issue.resolution} />
-        </aside>
-      </div>
+            <aside className="detail-side">
+              <section className="card props">
+                <h3>Properties</h3>
+                <label htmlFor="side-priority">
+                  <Icon name="flag" size={14} /> Priority
+                </label>
+                <select id="side-priority" value={issue.priority} disabled={saving} onChange={(e) => update({ priority: e.target.value })}>
+                  {PRIORITIES.map((p) => (
+                    <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
+                  ))}
+                </select>
+                <label htmlFor="side-assignee">
+                  <Icon name="user" size={14} /> Assignee
+                </label>
+                <select id="side-assignee" value={issue.assignee?._id || ''} disabled={saving} onChange={(e) => update({ assignee: e.target.value || null })}>
+                  <option value="">Unassigned</option>
+                  {project.members.map((m) => (
+                    <option key={m._id} value={m._id}>{m.name}</option>
+                  ))}
+                </select>
+                <dl className="prop-list">
+                  <dt><Icon name="user" size={14} /> Reporter</dt>
+                  <dd><Person user={issue.createdBy} size={20} /></dd>
+                  {issue.environment && (
+                    <>
+                      <dt><Icon name="monitor" size={14} /> Environment</dt>
+                      <dd>{issue.environment}</dd>
+                    </>
+                  )}
+                  {issue.linkedUrl && (
+                    <>
+                      <dt><Icon name="link" size={14} /> Linked PR</dt>
+                      <dd><a href={issue.linkedUrl} target="_blank" rel="noreferrer">{issue.linkedUrl.replace(/^https?:\/\//, '')}</a></dd>
+                    </>
+                  )}
+                  <dt><Icon name="clock" size={14} /> Created</dt>
+                  <dd>{formatDate(issue.createdAt)}</dd>
+                  {issue.resolvedAt && (
+                    <>
+                      <dt><Icon name="checkCircle" size={14} /> Resolved</dt>
+                      <dd>{formatDate(issue.resolvedAt)}</dd>
+                    </>
+                  )}
+                </dl>
+              </section>
+              <Timeline activity={issue.activity} resolution={issue.resolution} />
+            </aside>
+          </div>
+        </>
+      )}
     </div>
   );
 }

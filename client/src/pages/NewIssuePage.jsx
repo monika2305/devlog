@@ -1,22 +1,18 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { issueApi, projectApi } from '../api';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { issueApi } from '../api';
 import IssueForm from '../components/IssueForm';
-import ProjectHeader from '../components/ProjectHeader';
 import { ErrorBanner, Spinner } from '../components/ui';
+import useProject from '../hooks/useProject';
 import { getErrorMessage, getFieldErrors } from '../utils/errors';
 
 export default function NewIssuePage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const [project, setProject] = useState(null);
+  const { project, error: projectError } = useProject(projectId);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    projectApi.get(projectId).then(setProject).catch((err) => setError(getErrorMessage(err)));
-  }, [projectId]);
 
   const submit = async (values) => {
     setSubmitting(true);
@@ -31,12 +27,18 @@ export default function NewIssuePage() {
     }
   };
 
-  if (!project) return error ? <div className="page"><ErrorBanner message={error} /></div> : <Spinner />;
+  if (projectError) return <div className="page"><ErrorBanner message={projectError} /></div>;
+  if (!project) return <Spinner />;
 
   return (
-    <div className="page narrow">
-      <ProjectHeader project={project} />
-      <h2>Report a bug</h2>
+    <div className="page">
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <Link to={`/projects/${projectId}`}>{project.name}</Link>
+        <span>/</span>
+        <Link to={`/projects/${projectId}/issues`}>Issues</Link>
+        <span>/</span>
+        <span>Report bug</span>
+      </nav>
       <ErrorBanner message={error} />
       <IssueForm
         projectId={projectId}

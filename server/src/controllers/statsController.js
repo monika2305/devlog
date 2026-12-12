@@ -3,6 +3,8 @@ const { STATUSES } = require('../utils/statusFlow');
 const asyncHandler = require('../utils/asyncHandler');
 
 const ACTIVE = ['open', 'in-progress'];
+const DONE = ['resolved', 'closed'];
+const STALE_DAYS = 3;
 
 /** Turns [{ _id: 'open', count: 3 }] into { open: 3, 'in-progress': 0, ... }. */
 function withZeros(keys, rows) {
@@ -11,12 +13,20 @@ function withZeros(keys, rows) {
   return result;
 }
 
+// Plain $lookup (works on MongoDB 4.x+). Every stage that uses it projects
+// only the user's name, so password hashes never leave the database.
+const userLookup = (localField, as) => ({
+  $lookup: { from: 'users', localField, foreignField: '_id', as },
+});
+
 /**
  * GET /api/projects/:id/stats
  * One aggregation with $facet computes every dashboard number in a single
  * round trip to the database.
  */
 const projectStats = asyncHandler(async (req, res) => {
+  const staleBefore = new Date(Date.now() - STALE_DAYS * 24 * 36e5);
+
   const [facets] = await Issue.aggregate([
     { $match: { project: req.project._id } },
     {
@@ -27,10 +37,11 @@ const projectStats = asyncHandler(async (req, res) => {
           { $match: { status: { $in: ACTIVE } } },
           { $group: { _id: '$priority', count: { $sum: 1 } } },
         ],
+        unassigned: [{ $match: { status: { $in: ACTIVE }, assignee: null } }, { $count: 'count' }],
         openByAssignee: [
           { $match: { status: { $in: ACTIVE } } },
           { $group: { _id: '$assignee', count: { $sum: 1 } } },
-          { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'user' } },
+          userLookup('_id', 'user'),
           { $project: { count: 1, name: { $ifNull: [{ $arrayElemAt: ['$user.name', 0] }, 'Unassigned'] } } },
           { $sort: { count: -1 } },
         ],
@@ -38,18 +49,87 @@ const projectStats = asyncHandler(async (req, res) => {
           { $match: { resolvedAt: { $ne: null } } },
           { $group: { _id: null, avgMs: { $avg: { $subtract: ['$resolvedAt', '$createdAt'] } }, count: { $sum: 1 } } },
         ],
+        // Issues that need someone's attention: urgent but unowned, or untouched for days.
+        attention: [
+          {
+            $match: {
+              status: { $in: ACTIVE },
+              $or: [
+                { priority: { $in: ['critical', 'high'] }, assignee: null },
+                { priority: 'critical', status: 'open' },
+                { updatedAt: { $lt: staleBefore } },
+              ],
+            },
+          },
+          { $sort: { priorityRank: -1, updatedAt: 1 } },
+          { $limit: 6 },
+          userLookup('assignee', 'assigneeDoc'),
+          {
+            $project: {
+              title: 1,
+              status: 1,
+              priority: 1,
+              updatedAt: 1,
+              assignee: {
+                $cond: [
+                  { $gt: [{ $size: '$assigneeDoc' }, 0] },
+                  { _id: { $arrayElemAt: ['$assigneeDoc._id', 0] }, name: { $arrayElemAt: ['$assigneeDoc.name', 0] } },
+                  null,
+                ],
+              },
+              reason: {
+                $switch: {
+                  branches: [
+                    { case: { $and: [{ $in: ['$priority', ['critical', 'high']] }, { $eq: ['$assignee', null] }] }, then: 'unassigned' },
+                    { case: { $lt: ['$updatedAt', staleBefore] }, then: 'stale' },
+                  ],
+                  default: 'critical',
+                },
+              },
+            },
+          },
+        ],
+        recentActivity: [
+          { $unwind: '$activity' },
+          { $sort: { 'activity.createdAt': -1 } },
+          { $limit: 8 },
+          userLookup('activity.actor', 'actorDoc'),
+          {
+            $project: {
+              _id: '$activity._id',
+              issueId: '$_id',
+              issueTitle: '$title',
+              type: '$activity.type',
+              from: '$activity.from',
+              to: '$activity.to',
+              createdAt: '$activity.createdAt',
+              actor: { $arrayElemAt: ['$actorDoc.name', 0] },
+            },
+          },
+        ],
       },
     },
   ]);
 
+  const total = facets.total[0] ? facets.total[0].count : 0;
+  const byStatus = withZeros(STATUSES, facets.byStatus);
+  const openByPriority = withZeros(PRIORITIES, facets.byPriority);
+  const done = DONE.reduce((sum, s) => sum + byStatus[s], 0);
   const resolve = facets.resolveTime[0];
+
   res.json({
-    total: facets.total[0] ? facets.total[0].count : 0,
-    byStatus: withZeros(STATUSES, facets.byStatus),
-    openByPriority: withZeros(PRIORITIES, facets.byPriority),
+    total,
+    byStatus,
+    openByPriority,
+    active: byStatus.open + byStatus['in-progress'],
+    highPriorityOpen: openByPriority.critical + openByPriority.high,
+    unassignedOpen: facets.unassigned[0] ? facets.unassigned[0].count : 0,
+    completionRate: total ? Math.round((done / total) * 100) : 0,
     openByAssignee: facets.openByAssignee.map((r) => ({ userId: r._id, name: r.name, count: r.count })),
     avgResolveHours: resolve ? Number((resolve.avgMs / 36e5).toFixed(1)) : null,
     resolvedCount: resolve ? resolve.count : 0,
+    attention: facets.attention,
+    recentActivity: facets.recentActivity,
   });
 });
 

@@ -6,13 +6,24 @@
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const URL_RE = /^https?:\/\/\S+\.\S+/;
 
-export function validateRegister({ name, email, password }) {
+export function validateRegister({ name, email, password, confirmPassword }) {
   const errors = {};
   if (!name || name.trim().length < 2) errors.name = 'Name must be at least 2 characters';
   if (!EMAIL.test(email || '')) errors.email = 'Enter a valid email address';
   if (!password || password.length < 8) errors.password = 'Password must be at least 8 characters';
   else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) errors.password = 'Password needs a letter and a number';
+  if (confirmPassword !== password) errors.confirmPassword = 'Passwords do not match';
   return errors;
+}
+
+/** 0-4 strength score for the password meter on the register page. */
+export function passwordStrength(password = '') {
+  let score = 0;
+  if (password.length >= 8) score += 1;
+  if (password.length >= 12) score += 1;
+  if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
+  if (/\d/.test(password) && /[^A-Za-z0-9]/.test(password)) score += 1;
+  return score;
 }
 
 export function validateLogin({ email, password }) {

@@ -23,15 +23,22 @@ const listProjects = asyncHandler(async (req, res) => {
   // One aggregation for the open-issue count of every project.
   const counts = await Issue.aggregate([
     { $match: { project: { $in: projects.map((p) => p._id) }, status: { $in: ACTIVE_STATUSES } } },
-    { $group: { _id: '$project', count: { $sum: 1 } } },
+    {
+      $group: {
+        _id: '$project',
+        count: { $sum: 1 },
+        critical: { $sum: { $cond: [{ $eq: ['$priority', 'critical'] }, 1, 0] } },
+      },
+    },
   ]);
-  const countByProject = Object.fromEntries(counts.map((c) => [String(c._id), c.count]));
+  const countByProject = Object.fromEntries(counts.map((c) => [String(c._id), c]));
 
   res.json({
     projects: projects.map((p) => ({
       ...serialize(p, req.user._id),
       memberCount: p.members.length,
-      openIssues: countByProject[String(p._id)] || 0,
+      openIssues: countByProject[String(p._id)]?.count || 0,
+      criticalIssues: countByProject[String(p._id)]?.critical || 0,
     })),
   });
 });

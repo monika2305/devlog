@@ -292,5 +292,35 @@ describe('stats', () => {
     );
     expect(res.body.resolvedCount).toBe(1);
     expect(res.body.avgResolveHours).toEqual(expect.any(Number));
+
+    // KPI numbers
+    expect(res.body.active).toBe(2);
+    expect(res.body.highPriorityOpen).toBe(1); // the critical one (the high one is resolved)
+    expect(res.body.unassignedOpen).toBe(1);
+    expect(res.body.completionRate).toBe(33);
+
+    // Attention: the critical open issue is flagged
+    expect(res.body.attention.map((a) => a.priority)).toContain('critical');
+
+    // Recent activity is newest first and names the actor
+    expect(res.body.recentActivity.length).toBeGreaterThan(0);
+    expect(res.body.recentActivity).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: 'status', to: 'resolved', actor: 'Owner' })])
+    );
+    const times = res.body.recentActivity.map((a) => new Date(a.createdAt).getTime());
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+
+    // No password hash anywhere in the response
+    expect(JSON.stringify(res.body)).not.toMatch(/password|\$2[aby]\$/);
+  });
+
+  test('flags a critical unassigned issue as needing attention', async () => {
+    const { owner, project } = await team();
+    await createIssue(owner, project._id, { title: 'Payments down', priority: 'critical' });
+    await createIssue(owner, project._id, { title: 'Typo in footer', priority: 'low' });
+
+    const res = await api().get(`/api/projects/${project._id}/stats`).set('Authorization', owner.auth);
+    expect(res.body.attention).toHaveLength(1);
+    expect(res.body.attention[0]).toEqual(expect.objectContaining({ title: 'Payments down', reason: 'unassigned' }));
   });
 });

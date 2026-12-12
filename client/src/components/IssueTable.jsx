@@ -1,42 +1,55 @@
 import { useNavigate } from 'react-router-dom';
-import { timeAgo } from '../utils/format';
-import { PriorityBadge, StatusBadge } from './ui';
+import { formatDate, timeAgo } from '../utils/format';
+import Icon from './Icon';
+import { Person, PriorityBadge, StatusBadge } from './ui';
 
-export default function IssueTable({ issues }) {
+/** Column header that toggles a sort option. */
+function SortHeader({ label, sortKey, current, onSort, alt }) {
+  const active = current === sortKey || current === alt;
+  const next = current === sortKey && alt ? alt : sortKey;
+  return (
+    <th aria-sort={active ? 'descending' : 'none'}>
+      <button type="button" className={`th-sort ${active ? 'active' : ''}`} onClick={() => onSort(next)}>
+        {label}
+        <Icon name="chevronDown" size={13} className={current === alt ? 'flip' : ''} />
+      </button>
+    </th>
+  );
+}
+
+export default function IssueTable({ issues, sort, onSort }) {
   const navigate = useNavigate();
+  const open = (id) => navigate(`/issues/${id}`);
 
   return (
     <div className="table-wrap">
       <table className="issue-table">
         <thead>
           <tr>
-            <th>Title</th>
+            <th>Issue</th>
+            <SortHeader label="Priority" sortKey="priority" current={sort} onSort={onSort} />
             <th>Status</th>
-            <th>Priority</th>
             <th>Assignee</th>
-            <th>Updated</th>
+            <SortHeader label="Created" sortKey="newest" alt="oldest" current={sort} onSort={onSort} />
+            <SortHeader label="Updated" sortKey="updated" current={sort} onSort={onSort} />
+            <th aria-label="Open" />
           </tr>
         </thead>
         <tbody>
           {issues.map((issue) => (
-            <tr
-              key={issue._id}
-              tabIndex={0}
-              onClick={() => navigate(`/issues/${issue._id}`)}
-              onKeyDown={(e) => e.key === 'Enter' && navigate(`/issues/${issue._id}`)}
-            >
-              <td className="title-cell">
-                {issue.title}
-                <span className="muted small"> · reported by {issue.createdBy?.name}</span>
-              </td>
+            <tr key={issue._id} tabIndex={0} onClick={() => open(issue._id)} onKeyDown={(e) => e.key === 'Enter' && open(issue._id)}>
               <td>
-                <StatusBadge status={issue.status} />
+                <div className="title-cell">
+                  <span className="issue-title">{issue.title}</span>
+                  <span className="muted small">#{issue._id.slice(-5)} · by {issue.createdBy?.name}</span>
+                </div>
               </td>
-              <td>
-                <PriorityBadge priority={issue.priority} />
-              </td>
-              <td>{issue.assignee ? issue.assignee.name : <span className="muted">Unassigned</span>}</td>
-              <td className="muted">{timeAgo(issue.updatedAt)}</td>
+              <td><PriorityBadge priority={issue.priority} /></td>
+              <td><StatusBadge status={issue.status} /></td>
+              <td><Person user={issue.assignee} /></td>
+              <td className="muted nowrap" title={formatDate(issue.createdAt)}>{timeAgo(issue.createdAt)}</td>
+              <td className="muted nowrap" title={formatDate(issue.updatedAt)}>{timeAgo(issue.updatedAt)}</td>
+              <td className="row-action"><Icon name="chevronRight" size={16} /></td>
             </tr>
           ))}
         </tbody>
