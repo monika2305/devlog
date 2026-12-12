@@ -25,6 +25,30 @@ Small teams often track bugs in WhatsApp chats and spreadsheets. Bugs get lost, 
 
 ## Features
 
+### Insights: three flagship features
+
+#### 🔍 Duplicate Detective
+Finds bug reports that describe the same problem, so the team fixes each bug once.
+- **Project-wide scan** compares every pair of unfinished issues and lists suspected duplicates, best match first, with a **similarity score ring** and the **shared keywords as evidence** ("Both mention: login, button").
+- **Side-by-side cards** (original report vs possible duplicate) with one-click actions: **Link as duplicate**, **Swap original**, or **Not a duplicate** (remembered, so the pair is never suggested again).
+- **Linked groups** show each original with its duplicates; any link can be undone.
+- On an issue page: a "Duplicate of #…" banner, a "N duplicate reports linked" list on the original, and a **Mark duplicate** picker that shows Duplicate Detective's suggestions first.
+- The same engine also warns you **while you type** a new bug's title.
+
+#### 🕰 Time Machine
+Rewinds any issue to show exactly what it looked like at every moment.
+- Pick an issue, then **drag the slider**, click a point on the timeline, or press **Replay** to watch its history play back. Keyboard: ← → to step, Space to play or pause.
+- A **snapshot card** shows the full state at that moment (status, resolution, priority, assignee, due date, labels, duplicate link, number of comments), with the fields that changed in that step highlighted.
+- **Time in each status:** a bar and breakdown of how long the issue spent open, in progress, resolved and so on.
+- Open it from any issue with the **Time Machine** button.
+
+#### 💓 Team Pulse
+Shows who is working on what, who is overloaded, and who has room for the next bug.
+- **A card per developer:** unfinished, in progress, overdue and urgent issues, fixes this week, average fix time, actions this week, and what they are working on now.
+- **Load gauge:** each unfinished issue adds to a load score (critical 3, high 2, medium 1, low 0.5), giving **Light / Balanced / Overloaded**.
+- **"Best person for the next bug"** suggestion (lowest load, then fewest overdue, then fastest fixer), plus a warning when someone is overloaded.
+- The bug form's **Suggest** button uses Team Pulse to pick the assignee for you.
+
 ### Accounts
 - Register (with password confirmation and a strength meter), log in and log out with JWT authentication.
 - Show/hide password toggle.
@@ -371,6 +395,8 @@ The API tests use `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017/devlog_te
 | Notifications | assignment, comment and status notifications go to the right people and never to the actor, mark one / all as read, cannot touch someone else's, deleted issues remove their notifications |
 | Search | only my projects' issues and projects, validation |
 | Analytics | weekly trend, resolve time by priority, label counts, per-member contribution |
+| Duplicate Detective | scan finds pairs with shared keywords and the older report as original, link and unlink, cannot link to itself / another project / a duplicate, "not a duplicate" hides the pair, deleting an original clears links |
+| Team Pulse | per-member counts, load score and level, busiest first, assignee suggestion, load thresholds |
 | Unit | every allowed and blocked status transition, the three "login" reports match each other, unrelated titles do not, typo tolerance, CSV quoting and formula escaping |
 
 ### Manual checks
@@ -391,6 +417,9 @@ The API tests use `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017/devlog_te
 - [ ] Press Ctrl+K, search "login", open a result with Enter
 - [ ] Open Analytics; export CSV from the issues page and open it in Excel
 - [ ] Switch dark/light mode and refresh (choice is remembered)
+- [ ] Duplicate Detective: link the suggested login pair, then unlink it; mark a pair "Not a duplicate"
+- [ ] Time Machine: open "Login button not responding", press Replay, drag the slider, use ← →
+- [ ] Team Pulse: check the load gauges; on the bug form, click Suggest next to Assignee
 - [ ] As a member, check you cannot delete someone else's issue or add members
 - [ ] Stop the API while the app is open and check the error messages
 
@@ -421,6 +450,11 @@ All endpoints except register and login need an `Authorization: Bearer <token>` 
 | PATCH | `/api/notifications/:id/read` | Mark one as read (own notifications only) | Logged in |
 | PATCH | `/api/notifications/read-all` | Mark all as read | Logged in |
 | GET | `/api/search?q=` | Command palette search across my projects | Logged in |
+| GET | `/api/projects/:id/duplicates` | Duplicate Detective scan: suspected pairs (score, shared keywords) and linked groups | Member |
+| POST | `/api/issues/:id/duplicate` | Mark as duplicate of `{ originalId }` | Member |
+| DELETE | `/api/issues/:id/duplicate` | Remove the duplicate link | Member |
+| POST | `/api/issues/:id/not-duplicate` | Mark two issues as different bugs `{ otherId }` | Member |
+| GET | `/api/projects/:id/pulse` | Team Pulse: per-member workload, load level, assignee suggestion | Member |
 | GET | `/api/issues/:id` | Issue with comments, activity and permissions | Member |
 | PATCH | `/api/issues/:id` | Update fields and status | Member |
 | DELETE | `/api/issues/:id` | Delete an issue | Creator or owner |
@@ -466,6 +500,15 @@ A text index matches whole words. "Unable to log in" contains the words "log" an
 3. Combines them (`0.7 × overlap + 0.3 × trigram`) and shows the top 3 matches above 0.5.
 
 Small teams have tens or hundreds of open issues, so comparing them in Node takes milliseconds and needs no extra service. The trade-off is that it matches words, not meaning: "Can't sign in" and "Authentication fails" would not match. AI embeddings would fix that, at the cost of an external service; that is listed as future work.
+
+**How does the Time Machine rebuild the past without storing snapshots?**
+Every change is already recorded in the issue's activity log as `{ type, from, to }`. The Time Machine starts from the issue as it is now and walks the log **backwards**, undoing one change at a time (`client/src/utils/timeMachine.js`). That gives the exact state after every event, and time spent in each status, with no extra data stored. This is the idea behind **event sourcing**.
+
+**How does Duplicate Detective stay fast?**
+The scan compares pairs of unfinished issues (n² comparisons) using the same keyword and trigram scoring as the live warning. It is capped at 300 unfinished issues per scan, which is far more than a small team has. Links always point at the original report, never at another duplicate, so groups stay one level deep and can't form cycles.
+
+**How does Team Pulse decide who is overloaded?**
+Each unfinished issue adds to a load score weighted by priority (critical 3, high 2, medium 1, low 0.5). Under 3 is Light, under 7 is Balanced, 7 or more is Overloaded. The weights and thresholds are in one place (`server/src/controllers/pulseController.js`) and covered by tests.
 
 **How does login work (JWT flow)?**
 1. The user logs in. The server checks the bcrypt hash and signs a JWT containing the user id.

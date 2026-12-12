@@ -84,6 +84,18 @@ export default function AppShell() {
                 <span className="side-count">{project.members?.length}</span>
               </NavLink>
             </nav>
+            <div className="side-section">Insights</div>
+            <nav className="side-nav">
+              <NavLink to={`/projects/${project._id}/duplicates`} className={link}>
+                <span className="side-feature f-amber"><Icon name="detective" size={14} /></span> Duplicate Detective
+              </NavLink>
+              <NavLink to={`/projects/${project._id}/time-machine`} className={link}>
+                <span className="side-feature f-violet"><Icon name="history" size={14} /></span> Time Machine
+              </NavLink>
+              <NavLink to={`/projects/${project._id}/pulse`} className={link}>
+                <span className="side-feature f-green"><Icon name="pulse" size={14} /></span> Team Pulse
+              </NavLink>
+            </nav>
           </div>
         )}
 

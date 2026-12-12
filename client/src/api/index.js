@@ -17,6 +17,14 @@ export const projectApi = {
   stats: (id) => client.get(`/projects/${id}/stats`).then((r) => r.data),
   analytics: (id) => client.get(`/projects/${id}/analytics`).then((r) => r.data),
   board: (id) => client.get(`/projects/${id}/board`).then((r) => r.data.columns),
+  pulse: (id) => client.get(`/projects/${id}/pulse`).then((r) => r.data),
+};
+
+export const duplicateApi = {
+  scan: (projectId) => client.get(`/projects/${projectId}/duplicates`).then((r) => r.data),
+  mark: (issueId, originalId) => client.post(`/issues/${issueId}/duplicate`, { originalId }).then((r) => r.data),
+  unlink: (issueId) => client.delete(`/issues/${issueId}/duplicate`).then((r) => r.data),
+  notDuplicate: (issueId, otherId) => client.post(`/issues/${issueId}/not-duplicate`, { otherId }),
 };
 
 export const issueApi = {

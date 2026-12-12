@@ -41,14 +41,25 @@ async function populateIssue(issue) {
   return issue;
 }
 
-/** Issue plus what the current user may do with it, so the UI does not guess. */
-function serialize(issue, req) {
+/**
+ * The full issue response: the issue, what the current user may do with it
+ * (so the UI does not guess), and its duplicate links for Duplicate Detective.
+ */
+async function serialize(issue, req) {
   const json = issue.toJSON();
   delete json.__v;
   delete json.priorityRank;
+  delete json.notDuplicateOf;
   const createdById = issue.createdBy._id || issue.createdBy;
+
+  const [original, duplicates] = await Promise.all([
+    issue.duplicateOf ? Issue.findById(issue.duplicateOf).select('title status').lean() : null,
+    Issue.find({ duplicateOf: issue._id }).select('title status createdBy createdAt').populate('createdBy', 'name').lean(),
+  ]);
+
   return {
-    issue: json,
+    issue: { ...json, duplicateOf: original },
+    duplicates,
     allowedNextStatuses: allowedNextStatuses(issue.status),
     canDelete: String(createdById) === String(req.user._id) || req.project.isOwner(req.user._id),
   };
@@ -202,7 +213,7 @@ const createIssue = asyncHandler(async (req, res) => {
   await notify({ recipients: [assignee], actor: req.user._id, type: 'assigned', issue });
 
   await populateIssue(issue);
-  res.status(201).json(serialize(issue, req));
+  res.status(201).json(await serialize(issue, req));
 });
 
 /** GET /api/projects/:id/issues/similar?title=...&excludeId=... - duplicate warning. */
@@ -232,7 +243,7 @@ const similarIssues = asyncHandler(async (req, res) => {
 /** GET /api/issues/:id */
 const getIssue = asyncHandler(async (req, res) => {
   await populateIssue(req.issue);
-  res.json(serialize(req.issue, req));
+  res.json(await serialize(req.issue, req));
 });
 
 /** PATCH /api/issues/:id - partial update with status rules, activity log and notifications. */
@@ -327,7 +338,7 @@ const updateIssue = asyncHandler(async (req, res) => {
   for (const n of pending) await notify({ ...n, actor: user._id, issue });
 
   await populateIssue(issue);
-  res.json(serialize(issue, req));
+  res.json(await serialize(issue, req));
 });
 
 /** DELETE /api/issues/:id - only the issue's creator or the project owner. */
@@ -336,7 +347,12 @@ const deleteIssue = asyncHandler(async (req, res) => {
   if (!isCreator && !req.project.isOwner(req.user._id)) {
     throw ApiError.forbidden('Only the person who reported this issue or the project owner can delete it');
   }
-  await Promise.all([req.issue.deleteOne(), Notification.deleteMany({ issue: req.issue._id })]);
+  await Promise.all([
+    req.issue.deleteOne(),
+    Notification.deleteMany({ issue: req.issue._id }),
+    // Issues that pointed at this one as their original are no longer duplicates of anything.
+    Issue.updateMany({ duplicateOf: req.issue._id }, { $set: { duplicateOf: null } }),
+  ]);
   res.status(204).end();
 });
 
@@ -354,10 +370,12 @@ const addComment = asyncHandler(async (req, res) => {
     detail: req.body.text.slice(0, 140),
   });
   await populateIssue(issue);
-  res.status(201).json(serialize(issue, req));
+  res.status(201).json(await serialize(issue, req));
 });
 
 module.exports = {
+  serialize,
+  populateIssue,
   listIssues,
   exportIssues,
   boardIssues,

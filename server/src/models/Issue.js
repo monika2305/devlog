@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const { STATUSES, RESOLUTIONS } = require('../utils/statusFlow');
 
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
-const ACTIVITY_TYPES = ['created', 'status', 'assignee', 'priority', 'comment', 'due', 'labels'];
+const ACTIVITY_TYPES = ['created', 'status', 'assignee', 'priority', 'comment', 'due', 'labels', 'duplicate'];
 const LABELS = ['frontend', 'backend', 'ui', 'database', 'security', 'performance'];
 
 const { ObjectId } = mongoose.Schema.Types;
@@ -50,6 +50,10 @@ const issueSchema = new mongoose.Schema(
     resolvedAt: { type: Date, default: null },
     assignee: { type: ObjectId, ref: 'User', default: null },
     dueDate: { type: Date, default: null },
+    // Duplicate Detective: the original issue this one duplicates, and pairs
+    // a person has confirmed are NOT duplicates (so the scan stops suggesting them).
+    duplicateOf: { type: ObjectId, ref: 'Issue', default: null },
+    notDuplicateOf: [{ type: ObjectId, ref: 'Issue' }],
     labels: {
       type: [{ type: String, enum: { values: LABELS, message: 'Invalid label: {VALUE}' } }],
       default: [],
@@ -72,6 +76,7 @@ issueSchema.index({ project: 1, assignee: 1 });
 issueSchema.index({ project: 1, createdAt: -1 });
 issueSchema.index({ project: 1, dueDate: 1 });
 issueSchema.index({ project: 1, labels: 1 });
+issueSchema.index({ duplicateOf: 1 });
 
 const Issue = mongoose.model('Issue', issueSchema);
 

@@ -2,7 +2,7 @@ import { LABEL_TEXT, PRIORITY_LABEL, RESOLUTION_LABEL, STATUS_LABEL } from '../u
 import { formatDate, formatDay, timeAgo } from '../utils/format';
 import Icon from './Icon';
 
-const ICON = { created: 'bug', status: 'circleDot', assignee: 'user', priority: 'flag', comment: 'message', due: 'calendar', labels: 'tag' };
+const ICON = { created: 'bug', status: 'circleDot', assignee: 'user', priority: 'flag', comment: 'message', due: 'calendar', labels: 'tag', duplicate: 'copy' };
 
 function describe(entry, resolution) {
   switch (entry.type) {
@@ -35,6 +35,8 @@ function describe(entry, resolution) {
     case 'due':
       if (!entry.to) return 'removed the due date';
       return <>set the due date to <b>{formatDay(entry.to)}</b></>;
+    case 'duplicate':
+      return entry.to ? <>marked this as a duplicate of <b>{entry.to}</b></> : 'removed the duplicate link';
     case 'labels':
       if (!entry.to) return 'removed all labels';
       return <>set labels to <b>{entry.to.split(', ').map((l) => LABEL_TEXT[l] || l).join(', ')}</b></>;

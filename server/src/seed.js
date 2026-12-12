@@ -103,6 +103,16 @@ async function seed() {
     make({ title: 'Typo in event registration confirmation', priority: 'low', status: 'closed', resolution: 'fixed', resolvedHoursAgo: 150, assignee: rahul._id, createdBy: priya._id, createdHoursAgo: 160 }),
     make({ title: 'Filter by department resets on page refresh', labels: ['frontend'], dueDate: inDays(3), priority: 'medium', status: 'open', assignee: rahul._id, createdBy: monika._id, createdHoursAgo: 18 }),
     make({ title: 'Organiser dashboard loads slowly with 500+ registrations', labels: ['performance', 'database'], priority: 'medium', status: 'open', createdBy: rahul._id, createdHoursAgo: 3 }),
+    make({
+      title: 'Cannot log in after clicking the button',
+      description: 'Reported by a second tester. Probably the same as the login button bug.',
+      priority: 'high',
+      status: 'open',
+      createdBy: priya._id,
+      createdHoursAgo: 2,
+      labels: ['frontend'],
+    }),
+    make({ title: 'Settings changes are not saved', priority: 'medium', status: 'in-progress', assignee: rahul._id, createdBy: monika._id, createdHoursAgo: 48, labels: ['backend'] }),
     make({ title: 'Notifications toggle does not save', priority: 'medium', status: 'resolved', resolution: 'duplicate', resolvedHoursAgo: 10, assignee: monika._id, createdBy: priya._id, createdHoursAgo: 35 }),
   ];
 
@@ -110,8 +120,19 @@ async function seed() {
   const RANK = { low: 1, medium: 2, high: 3, critical: 4 };
   const saved = await Issue.insertMany(issues.map((i) => ({ ...i, priorityRank: RANK[i.priority] })), { timestamps: false });
 
-  // A few notifications so the bell is not empty in the demo.
   const byTitle = (t) => saved.find((i) => i.title.startsWith(t));
+
+  // Duplicate Detective demo: one linked group. "Cannot log in after clicking the
+  // button" is left unlinked on purpose, so the scan has a pair to suggest.
+  await Issue.updateOne(
+    { _id: byTitle('Notifications toggle')._id },
+    {
+      $set: { duplicateOf: byTitle('Settings changes')._id },
+      $push: { activity: { actor: monika._id, type: 'duplicate', to: 'Settings changes are not saved', createdAt: ago(10) } },
+    }
+  );
+
+  // A few notifications so the bell is not empty in the demo.
   const note = (issue, actor, type, hoursAgo, detail = '') => ({
     user: monika._id, actor: actor._id, type, project: project._id, issue: issue._id,
     issueTitle: issue.title, detail, read: false, createdAt: ago(hoursAgo),

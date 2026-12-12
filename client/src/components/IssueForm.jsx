@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { issueApi } from '../api';
+import { issueApi, projectApi } from '../api';
 import useDebounce from '../hooks/useDebounce';
 import { toDateInput } from '../utils/format';
 import { LABELS, LABEL_TEXT, PRIORITIES, PRIORITY_LABEL } from '../utils/labels';
@@ -57,6 +57,7 @@ export default function IssueForm({
   const [values, setValues] = useState({ ...EMPTY, ...initial, dueDate: toDateInput(initial?.dueDate) });
   const [errors, setErrors] = useState({});
   const [matches, setMatches] = useState([]);
+  const [suggestion, setSuggestion] = useState('');
   const debouncedTitle = useDebounce(values.title, 400);
 
   useEffect(() => {
@@ -79,6 +80,18 @@ export default function IssueForm({
   const set = (field) => (e) => {
     setValues((v) => ({ ...v, [field]: e.target.value }));
     if (errors[field]) setErrors((errs) => ({ ...errs, [field]: undefined }));
+  };
+
+  /** Team Pulse: pick the least-loaded member. */
+  const suggestAssignee = async () => {
+    try {
+      const pulse = await projectApi.pulse(projectId);
+      if (!pulse.suggestion) return;
+      setValues((v) => ({ ...v, assignee: String(pulse.suggestion.userId) }));
+      setSuggestion(`${pulse.suggestion.name} ${pulse.suggestion.reason}`);
+    } catch {
+      setSuggestion('Could not load Team Pulse right now');
+    }
   };
 
   const toggleLabel = (label) => {
@@ -139,8 +152,21 @@ export default function IssueForm({
             ))}
           </select>
         </Field>
-        <Field label="Assignee" htmlFor="assignee" icon="user" error={errors.assignee}>
-          <select id="assignee" value={values.assignee || ''} onChange={set('assignee')}>
+        <Field
+          label={
+            <span className="label-row">
+              Assignee
+              <button type="button" className="link-btn suggest-btn" onClick={suggestAssignee} title="Pick the teammate with the lightest load (Team Pulse)">
+                <Icon name="zap" size={12} /> Suggest
+              </button>
+            </span>
+          }
+          htmlFor="assignee"
+          icon="user"
+          error={errors.assignee}
+          hint={suggestion || undefined}
+        >
+          <select id="assignee" value={values.assignee || ''} onChange={(e) => { setSuggestion(''); set('assignee')(e); }}>
             <option value="">Unassigned</option>
             {members.map((m) => (
               <option key={m._id} value={m._id}>

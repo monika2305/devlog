@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { issueApi } from '../api';
+import { duplicateApi, issueApi } from '../api';
 import Comments from '../components/Comments';
 import Icon from '../components/Icon';
 import IssueForm from '../components/IssueForm';
+import MarkDuplicateModal from '../components/MarkDuplicateModal';
 import Timeline from '../components/Timeline';
 import WorkflowStepper from '../components/WorkflowStepper';
 import { DueBadge, ErrorBanner, LabelList, Person, PriorityBadge, ResolutionBadge, Spinner, StatusBadge } from '../components/ui';
@@ -33,6 +34,8 @@ export default function IssueDetailPage() {
   const [saving, setSaving] = useState(false);
   const [pendingResolve, setPendingResolve] = useState(false);
   const [resolution, setResolution] = useState('fixed');
+  const [markingDuplicate, setMarkingDuplicate] = useState(false);
+  const [linking, setLinking] = useState(false);
   const { project, error: projectError } = useProject(data?.issue.project);
 
   const load = useCallback(async () => {
@@ -90,6 +93,28 @@ export default function IssueDetailPage() {
     }
   };
 
+  const linkDuplicate = async (original) => {
+    setLinking(true);
+    setActionError('');
+    try {
+      setData(await duplicateApi.mark(issueId, original._id));
+      setMarkingDuplicate(false);
+    } catch (err) {
+      setActionError(getErrorMessage(err));
+      setMarkingDuplicate(false);
+    } finally {
+      setLinking(false);
+    }
+  };
+
+  const unlinkDuplicate = async () => {
+    try {
+      setData(await duplicateApi.unlink(issueId));
+    } catch (err) {
+      setActionError(getErrorMessage(err));
+    }
+  };
+
   const addComment = async (text) => {
     try {
       setData(await issueApi.comment(issueId, text));
@@ -102,7 +127,7 @@ export default function IssueDetailPage() {
   if (failure) return <div className="page"><ErrorBanner message={failure} onRetry={load} /></div>;
   if (!data || !project) return <Spinner />;
 
-  const { issue, allowedNextStatuses, canDelete } = data;
+  const { issue, allowedNextStatuses, canDelete, duplicates = [] } = data;
   const hasDetails = issue.description || issue.stepsToReproduce || issue.expectedBehavior || issue.actualBehavior;
 
   return (
@@ -131,6 +156,14 @@ export default function IssueDetailPage() {
         </div>
         {!editing && (
           <div className="issue-head-actions">
+            <Link to={`/projects/${project._id}/time-machine?issue=${issue._id}`} className="btn">
+              <Icon name="history" size={15} /> Time Machine
+            </Link>
+            {!issue.duplicateOf && duplicates.length === 0 && (
+              <button type="button" className="btn" onClick={() => setMarkingDuplicate(true)}>
+                <Icon name="copy" size={15} /> Mark duplicate
+              </button>
+            )}
             <button type="button" className="btn" onClick={() => setEditing(true)}>
               <Icon name="edit" size={15} /> Edit
             </button>
@@ -144,6 +177,19 @@ export default function IssueDetailPage() {
       </div>
 
       <ErrorBanner message={actionError} />
+
+      {issue.duplicateOf && (
+        <div className="dup-banner">
+          <Icon name="copy" size={17} />
+          <span>
+            This is a duplicate of <Link to={`/issues/${issue.duplicateOf._id}`}>#{issue.duplicateOf._id.slice(-5)} {issue.duplicateOf.title}</Link>
+          </span>
+          <StatusBadge status={issue.duplicateOf.status} />
+          <button type="button" className="btn btn-small" onClick={unlinkDuplicate}>
+            <Icon name="unlink" size={14} /> Unlink
+          </button>
+        </div>
+      )}
 
       {editing ? (
         <IssueForm
@@ -220,6 +266,24 @@ export default function IssueDetailPage() {
                 </div>
                 {!hasDetails && <p className="muted">No details yet. Click Edit to add reproduction steps.</p>}
               </section>
+              {duplicates.length > 0 && (
+                <section className="card dup-reports">
+                  <div className="card-head">
+                    <h2><Icon name="merge" size={16} /> {duplicates.length} duplicate report{duplicates.length === 1 ? '' : 's'} linked</h2>
+                    <Link to={`/projects/${project._id}/duplicates`} className="small">Duplicate Detective</Link>
+                  </div>
+                  <ul>
+                    {duplicates.map((d) => (
+                      <li key={d._id}>
+                        <Icon name="copy" size={13} />
+                        <Link to={`/issues/${d._id}`}>{d.title}</Link>
+                        <StatusBadge status={d.status} />
+                        <span className="muted small">reported by {d.createdBy?.name} {timeAgo(d.createdAt)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               <Comments comments={issue.comments} onAdd={addComment} />
             </div>
 
@@ -285,6 +349,9 @@ export default function IssueDetailPage() {
             </aside>
           </div>
         </>
+      )}
+      {markingDuplicate && (
+        <MarkDuplicateModal issue={issue} busy={linking} onConfirm={linkDuplicate} onClose={() => setMarkingDuplicate(false)} />
       )}
     </div>
   );

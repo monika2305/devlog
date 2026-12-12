@@ -3,6 +3,8 @@ const projects = require('../controllers/projectController');
 const issues = require('../controllers/issueController');
 const { projectStats } = require('../controllers/statsController');
 const { projectAnalytics } = require('../controllers/analyticsController');
+const { scanDuplicates } = require('../controllers/duplicateController');
+const { teamPulse } = require('../controllers/pulseController');
 const requireAuth = require('../middleware/auth');
 const { loadProject, requireOwner } = require('../middleware/access');
 const validate = require('../middleware/validate');
@@ -23,6 +25,8 @@ router.delete('/:id/members/:userId', loadProject, requireOwner, rules.memberPar
 router.get('/:id/stats', loadProject, projectStats);
 router.get('/:id/analytics', loadProject, projectAnalytics);
 router.get('/:id/board', loadProject, issues.boardIssues);
+router.get('/:id/duplicates', loadProject, scanDuplicates);
+router.get('/:id/pulse', loadProject, teamPulse);
 
 // Fixed paths like /similar and /export must come before any '/:id/issues/:issueId'-style route
 router.get('/:id/issues/similar', loadProject, rules.similarIssues, validate, issues.similarIssues);

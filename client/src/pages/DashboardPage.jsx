@@ -62,6 +62,7 @@ function describeActivity(a) {
     case 'comment': return 'commented on';
     case 'due': return a.to ? 'set a due date on' : 'removed the due date from';
     case 'labels': return 'changed labels on';
+    case 'duplicate': return a.to ? 'marked as duplicate:' : 'unlinked a duplicate:';
     default: return a.type;
   }
 }
