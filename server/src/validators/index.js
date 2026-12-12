@@ -89,7 +89,7 @@ const listIssues = [
   query('label').optional().isIn(LABELS).withMessage('Invalid label filter'),
   query('overdue').optional().isIn(['true', 'false']).withMessage('overdue must be true or false'),
   query('sort').optional().isIn(['newest', 'oldest', 'priority', 'updated', 'due']).withMessage('Invalid sort option'),
-  query('page').optional().isInt({ min: 1 }).withMessage('page must be 1 or more').toInt(),
+  query('page').optional().isInt({ min: 1, max: 10000 }).withMessage('page must be 1-10000').toInt(),
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('limit must be 1-50').toInt(),
 ];
 

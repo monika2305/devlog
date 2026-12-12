@@ -269,6 +269,22 @@ describe('duplicate detection endpoint', () => {
   });
 });
 
+describe('resolution guard', () => {
+  test('PATCH resolution: null on a resolved issue returns 422 and leaves resolution unchanged', async () => {
+    const { owner, project } = await team();
+    const issue = await createIssue(owner, project._id);
+    await patch(owner, issue._id, { status: 'in-progress' });
+    await patch(owner, issue._id, { status: 'resolved', resolution: 'fixed' });
+
+    const res = await patch(owner, issue._id, { resolution: null });
+    expect(res.status).toBe(422);
+    expect(res.body.details.resolution).toBeDefined();
+
+    const check = await api().get(`/api/issues/${issue._id}`).set('Authorization', owner.auth);
+    expect(check.body.issue.resolution).toBe('fixed');
+  });
+});
+
 describe('stats', () => {
   test('counts by status and priority, open issues by assignee, average resolve time', async () => {
     const { owner, member, project } = await team();

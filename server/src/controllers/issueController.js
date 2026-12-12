@@ -183,6 +183,7 @@ const boardIssues = asyncHandler(async (req, res) => {
   const issues = await Issue.find({ project: req.project._id })
     .select(LIST_FIELDS)
     .populate('assignee', USER_FIELDS)
+    .populate('createdBy', 'name')
     .sort({ priorityRank: -1, updatedAt: -1 })
     .limit(500)
     .lean();
@@ -226,6 +227,7 @@ const similarIssues = asyncHandler(async (req, res) => {
   const candidates = await Issue.find(filter)
     .select('title status priority assignee')
     .populate('assignee', 'name')
+    .limit(500)
     .lean();
 
   const matches = findSimilar(req.query.title, candidates).map(({ candidate, score }) => ({
@@ -329,6 +331,11 @@ const updateIssue = asyncHandler(async (req, res) => {
     if (!['resolved', 'closed'].includes(issue.status)) {
       throw ApiError.unprocessable('Only resolved or closed issues can have a resolution', {
         resolution: 'Resolve the issue first',
+      });
+    }
+    if (!resolution) {
+      throw ApiError.unprocessable('A resolved issue must keep a resolution', {
+        resolution: 'Resolution cannot be removed from a resolved or closed issue',
       });
     }
     issue.resolution = resolution;
