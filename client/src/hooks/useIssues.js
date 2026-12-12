@@ -18,7 +18,8 @@ export default function useIssues(projectId, params) {
     setLoading(true);
     setError('');
 
-    const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v !== undefined));
+    // Keys starting with _ (like _v, a reload counter) are for this hook only, not the API.
+    const clean = Object.fromEntries(Object.entries(params).filter(([k, v]) => v !== '' && v !== undefined && !k.startsWith('_')));
     issueApi
       .list(projectId, clean, controller.signal)
       .then(setData)

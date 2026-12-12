@@ -2,7 +2,8 @@ const mongoose = require('mongoose');
 const { STATUSES, RESOLUTIONS } = require('../utils/statusFlow');
 
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
-const ACTIVITY_TYPES = ['created', 'status', 'assignee', 'priority', 'comment'];
+const ACTIVITY_TYPES = ['created', 'status', 'assignee', 'priority', 'comment', 'due', 'labels'];
+const LABELS = ['frontend', 'backend', 'ui', 'database', 'security', 'performance'];
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -48,6 +49,11 @@ const issueSchema = new mongoose.Schema(
     resolution: { type: String, enum: [...RESOLUTIONS, null], default: null },
     resolvedAt: { type: Date, default: null },
     assignee: { type: ObjectId, ref: 'User', default: null },
+    dueDate: { type: Date, default: null },
+    labels: {
+      type: [{ type: String, enum: { values: LABELS, message: 'Invalid label: {VALUE}' } }],
+      default: [],
+    },
     createdBy: { type: ObjectId, ref: 'User', required: true },
     comments: [commentSchema],
     activity: [activitySchema],
@@ -64,7 +70,9 @@ issueSchema.index({ project: 1, status: 1 });
 issueSchema.index({ project: 1, priority: 1 });
 issueSchema.index({ project: 1, assignee: 1 });
 issueSchema.index({ project: 1, createdAt: -1 });
+issueSchema.index({ project: 1, dueDate: 1 });
+issueSchema.index({ project: 1, labels: 1 });
 
 const Issue = mongoose.model('Issue', issueSchema);
 
-module.exports = { Issue, PRIORITIES, ACTIVITY_TYPES };
+module.exports = { Issue, PRIORITIES, ACTIVITY_TYPES, LABELS };

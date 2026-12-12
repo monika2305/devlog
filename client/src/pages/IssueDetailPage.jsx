@@ -6,10 +6,10 @@ import Icon from '../components/Icon';
 import IssueForm from '../components/IssueForm';
 import Timeline from '../components/Timeline';
 import WorkflowStepper from '../components/WorkflowStepper';
-import { ErrorBanner, Person, PriorityBadge, ResolutionBadge, Spinner, StatusBadge } from '../components/ui';
+import { DueBadge, ErrorBanner, LabelList, Person, PriorityBadge, ResolutionBadge, Spinner, StatusBadge } from '../components/ui';
 import useProject from '../hooks/useProject';
 import { getErrorMessage, getFieldErrors } from '../utils/errors';
-import { formatDate, timeAgo } from '../utils/format';
+import { formatDate, timeAgo, toDateInput } from '../utils/format';
 import { PRIORITIES, PRIORITY_LABEL, RESOLUTIONS, RESOLUTION_LABEL } from '../utils/labels';
 
 function Section({ title, text }) {
@@ -122,6 +122,8 @@ export default function IssueDetailPage() {
             <StatusBadge status={issue.status} />
             <PriorityBadge priority={issue.priority} />
             <ResolutionBadge resolution={issue.resolution} />
+            <DueBadge dueDate={issue.dueDate} status={issue.status} compact />
+            <LabelList labels={issue.labels} max={6} />
             <span className="muted small">
               Reported by <b>{issue.createdBy?.name}</b> {timeAgo(issue.createdAt)}
             </span>
@@ -159,6 +161,8 @@ export default function IssueDetailPage() {
             linkedUrl: issue.linkedUrl,
             priority: issue.priority,
             assignee: issue.assignee?._id || '',
+            dueDate: issue.dueDate,
+            labels: issue.labels || [],
           }}
           submitLabel="Save changes"
           serverErrors={fieldErrors}
@@ -239,7 +243,20 @@ export default function IssueDetailPage() {
                     <option key={m._id} value={m._id}>{m.name}</option>
                   ))}
                 </select>
+                <label htmlFor="side-due">
+                  <Icon name="calendar" size={14} /> Due date
+                </label>
+                <input
+                  id="side-due"
+                  type="date"
+                  value={toDateInput(issue.dueDate)}
+                  disabled={saving}
+                  onChange={(e) => update({ dueDate: e.target.value || null })}
+                />
+                <div className="side-due-badge"><DueBadge dueDate={issue.dueDate} status={issue.status} /></div>
                 <dl className="prop-list">
+                  <dt><Icon name="tag" size={14} /> Labels</dt>
+                  <dd>{issue.labels?.length ? <LabelList labels={issue.labels} max={6} /> : <span className="muted">None (Edit to add)</span>}</dd>
                   <dt><Icon name="user" size={14} /> Reporter</dt>
                   <dd><Person user={issue.createdBy} size={20} /></dd>
                   {issue.environment && (

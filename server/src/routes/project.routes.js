@@ -2,6 +2,7 @@ const express = require('express');
 const projects = require('../controllers/projectController');
 const issues = require('../controllers/issueController');
 const { projectStats } = require('../controllers/statsController');
+const { projectAnalytics } = require('../controllers/analyticsController');
 const requireAuth = require('../middleware/auth');
 const { loadProject, requireOwner } = require('../middleware/access');
 const validate = require('../middleware/validate');
@@ -20,9 +21,12 @@ router.post('/:id/members', loadProject, requireOwner, rules.addMember, validate
 router.delete('/:id/members/:userId', loadProject, requireOwner, rules.memberParam, validate, projects.removeMember);
 
 router.get('/:id/stats', loadProject, projectStats);
+router.get('/:id/analytics', loadProject, projectAnalytics);
+router.get('/:id/board', loadProject, issues.boardIssues);
 
-// /similar must come before any '/:id/issues/:issueId'-style route
+// Fixed paths like /similar and /export must come before any '/:id/issues/:issueId'-style route
 router.get('/:id/issues/similar', loadProject, rules.similarIssues, validate, issues.similarIssues);
+router.get('/:id/issues/export', loadProject, rules.listIssues, validate, issues.exportIssues);
 router.get('/:id/issues', loadProject, rules.listIssues, validate, issues.listIssues);
 router.post('/:id/issues', loadProject, rules.createIssue, validate, issues.createIssue);
 

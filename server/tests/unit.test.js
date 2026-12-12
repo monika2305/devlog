@@ -73,3 +73,19 @@ describe('duplicate detection', () => {
     expect(findSimilar('it is not working', [{ title: 'Login not working' }])).toEqual([]);
   });
 });
+
+describe('CSV writer', () => {
+  const { toCsv } = require('../src/utils/csv');
+
+  test('quotes fields, doubles quotes and keeps commas and new lines inside cells', () => {
+    expect(toCsv(['A', 'B'], [['x, y', 'say "hi"\nthere']])).toBe('"A","B"\r\n"x, y","say ""hi""\nthere"');
+  });
+
+  test('neutralises spreadsheet formulas', () => {
+    expect(toCsv(['A'], [['=1+1'], ['+cmd'], ['-2'], ['@SUM(A1)']])).toBe('"A"\r\n"\'=1+1"\r\n"\'+cmd"\r\n"\'-2"\r\n"\'@SUM(A1)"');
+  });
+
+  test('empty values become empty cells', () => {
+    expect(toCsv(['A', 'B'], [[null, undefined]])).toBe('"A","B"\r\n"",""');
+  });
+});

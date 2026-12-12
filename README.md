@@ -84,14 +84,47 @@ Each match shows a similarity percentage, its status and its assignee in a colla
 - An **activity timeline** records who created the issue and who changed its status, assignee or priority, and when.
 
 ### Dashboard
-- **KPI cards:** total issues, in progress, high priority (with the critical count), unassigned, completion rate and **average time to resolve**. Each card links to the matching filtered issue list.
+- **KPI cards:** total issues, overdue, high priority (with the critical count), unassigned, completion rate and **average time to resolve**. Each card links to the matching filtered issue list.
 - **Status distribution** donut chart (plain SVG, no chart library).
 - **Workload:** unfinished issues per teammate and per priority.
 - **Attention required:** flags urgent issues nobody owns, critical issues not started, and unfinished issues with no update for 3+ days.
 - **Recent activity** feed across the whole project.
 
+### Kanban board
+- Columns for Open, In progress, Resolved and Closed, with drag-and-drop.
+- **Drag-and-drop follows the workflow:** while you drag, allowed columns are highlighted and blocked ones are greyed out with "Not allowed from Open". Dropping on a blocked column is refused with a message. Dropping on Resolved asks how it was resolved. The server enforces the same rules.
+- Filter cards, show only your issues, and use each card's "⋯" menu as a keyboard-friendly alternative to dragging.
+
+### Due dates and labels
+- Optional **due date** on each issue. Unfinished late issues show a red "Overdue 2d" badge, issues due today or tomorrow show an amber badge, and overdue issues appear first in "Attention required".
+- **Labels:** Frontend, Backend, UI, Database, Security and Performance, shown as coloured tags.
+- Filter by label, toggle "Overdue", and sort by due date (issues without a date last).
+
+### Quick actions
+- A "⋯" menu on every issue row and board card changes status, priority or assignee without opening the issue. It only offers moves the workflow allows, and "Resolve" asks for a resolution.
+
+### Notifications
+- A bell in the top bar with an unread count, refreshed every 30 seconds.
+- You are notified when someone **assigns you** an issue, **comments** on an issue you reported or are assigned to, or **changes the status** of one. You are never notified about your own actions.
+- All and Unread tabs, mark one or all as read, and click to open the issue.
+
+### Command palette
+- Press **Ctrl+K** (⌘K on Mac) anywhere to search issues and projects, jump to pages (dashboard, issues, board, analytics), create a bug, see your issues or overdue issues, or switch theme.
+- Fully keyboard-driven: ↑ ↓ to move, Enter to open, Esc to close.
+
+### Analytics
+- **Bug trend:** reported vs resolved per week for the last 8 weeks (plain SVG line chart).
+- Average time to resolve **by priority**, issues by label, and a **team contribution** table (reported, resolved and comments per member).
+- Weekly change and net backlog change.
+
+### CSV export
+- **Export CSV** on the issues page downloads exactly the list you are looking at (current filters applied), ready for Excel or Google Sheets. Cells that look like formulas are escaped to prevent CSV injection.
+
+### Dark and light mode
+- Sun/moon toggle in the top bar. It follows your system setting by default, remembers your choice, and applies it before the page draws, so there is no flash of the wrong theme.
+
 ### Interface
-- Sidebar navigation with the current project's Dashboard, Issues, Report a bug and Members pages.
+- Sidebar navigation with the current project's Dashboard, Issues, Board, Analytics, Report a bug and Members pages, plus a top bar with search, theme toggle and notifications.
 - Two-column bug report form: writing on the left, properties (priority, assignee, environment, linked PR) on the right.
 - Activity timeline with an icon for each kind of event on a connected line.
 - Responsive layout for smaller screens.
@@ -167,9 +200,12 @@ devlog/
 |---|---|
 | **User** | name, email (unique), password (bcrypt hash, never returned) |
 | **Project** | name, description, owner → User, members → [User] |
-| **Issue** | project → Project, title, bug fields, priority, status, resolution, resolvedAt, assignee → User, createdBy → User, **comments[]**, **activity[]** |
+| **Issue** | project → Project, title, bug fields, priority, status, resolution, resolvedAt, dueDate, labels[], assignee → User, createdBy → User, **comments[]**, **activity[]** |
+| **Notification** | user → User, actor → User, type (assigned, comment, status), project, issue, issueTitle, detail, read |
 
-Indexes: `Project.members`, and on Issue `{project, status}`, `{project, priority}`, `{project, assignee}` and `{project, createdAt}`, matching the most common queries.
+Indexes: `Project.members`; on Issue `{project, status}`, `{project, priority}`, `{project, assignee}`, `{project, createdAt}`, `{project, dueDate}` and `{project, labels}`; on Notification `{user, createdAt}` and `{user, read}`. They match the most common queries.
+
+Notifications are a separate collection (unlike comments) because they are read per **user**, for the bell, not per issue.
 
 ---
 
@@ -329,7 +365,13 @@ The API tests use `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017/devlog_te
 | Listing | filters, "unassigned", search, regex characters in search, priority sort, **totals that match the active filter**, invalid filter (422) |
 | Duplicates | finds similar open issues in the same project only, ignores closed issues |
 | Stats | counts by status and priority, open issues by assignee, average resolve time, KPIs, attention list, recent activity order, **no password hashes in the response** |
-| Unit | every allowed and blocked status transition, the three "login" reports match each other, unrelated titles do not, typo tolerance |
+| Due dates and labels | stored and validated, changes logged, label and overdue filters, due-date sort with no-date issues last, resolved issues are not overdue, overdue issues in stats and attention |
+| Board | grouped by status, non-members get 404 |
+| CSV export | header row, applies filters, formula cells escaped |
+| Notifications | assignment, comment and status notifications go to the right people and never to the actor, mark one / all as read, cannot touch someone else's, deleted issues remove their notifications |
+| Search | only my projects' issues and projects, validation |
+| Analytics | weekly trend, resolve time by priority, label counts, per-member contribution |
+| Unit | every allowed and blocked status transition, the three "login" reports match each other, unrelated titles do not, typo tolerance, CSV quoting and formula escaping |
 
 ### Manual checks
 > _TODO (Monika): tick these off as you test the UI yourself, and note any bug you find and fix._
@@ -341,6 +383,14 @@ The API tests use `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017/devlog_te
 - [ ] Edit an issue; change priority and assignee from the sidebar
 - [ ] Move an issue through every status; try resolving without a resolution
 - [ ] Comment on an issue; check the activity timeline
+- [ ] Board: drag a card to an allowed column, then to a blocked one (message appears), then to Resolved (asks for a resolution)
+- [ ] Row "⋯" menu: change status, priority and assignee from the list
+- [ ] Add a due date in the past and check the Overdue badge, filter and dashboard
+- [ ] Add labels and filter by label
+- [ ] Log in as rahul@devlog.dev in another browser, assign Monika an issue, and check her bell
+- [ ] Press Ctrl+K, search "login", open a result with Enter
+- [ ] Open Analytics; export CSV from the issues page and open it in Excel
+- [ ] Switch dark/light mode and refresh (choice is remembered)
 - [ ] As a member, check you cannot delete someone else's issue or add members
 - [ ] Stop the API while the app is open and check the error messages
 
@@ -361,9 +411,16 @@ All endpoints except register and login need an `Authorization: Bearer <token>` 
 | POST | `/api/projects/:id/members` | Add a member by email | Owner |
 | DELETE | `/api/projects/:id/members/:userId` | Remove a member | Owner |
 | GET | `/api/projects/:id/stats` | Dashboard numbers: counts, KPIs, attention list, recent activity (one `$facet` aggregation) | Member |
-| GET | `/api/projects/:id/issues` | List issues: `status`, `priority`, `assignee` (id, `me`, `unassigned`), `search`, `sort`, `page`, `limit` | Member |
+| GET | `/api/projects/:id/issues` | List issues: `status`, `priority`, `assignee` (id, `me`, `unassigned`), `label`, `overdue`, `search`, `sort` (newest, oldest, priority, updated, due), `page`, `limit` | Member |
 | POST | `/api/projects/:id/issues` | Create an issue | Member |
 | GET | `/api/projects/:id/issues/similar?title=` | Duplicate check | Member |
+| GET | `/api/projects/:id/issues/export` | Filtered list as CSV (same filters as the list) | Member |
+| GET | `/api/projects/:id/board` | Every issue grouped by status, for the Kanban board | Member |
+| GET | `/api/projects/:id/analytics` | Weekly trend, resolve time by priority, labels, contribution | Member |
+| GET | `/api/notifications?unread=true` | My latest notifications and unread count | Logged in |
+| PATCH | `/api/notifications/:id/read` | Mark one as read (own notifications only) | Logged in |
+| PATCH | `/api/notifications/read-all` | Mark all as read | Logged in |
+| GET | `/api/search?q=` | Command palette search across my projects | Logged in |
 | GET | `/api/issues/:id` | Issue with comments, activity and permissions | Member |
 | PATCH | `/api/issues/:id` | Update fields and status | Member |
 | DELETE | `/api/issues/:id` | Delete an issue | Creator or owner |
@@ -422,8 +479,8 @@ Small teams have tens or hundreds of open issues, so comparing them in Node take
 
 ## Known limitations
 
-- **No real-time updates.** Refresh to see teammates' changes.
-- **No notifications** (email or in-app) when you are assigned or mentioned.
+- **No real-time updates.** The bell polls every 30 seconds; other pages need a refresh to show teammates' changes.
+- **No email notifications** (in-app only), and no @mentions.
 - **No file attachments** such as screenshots on issues.
 - **Two roles only:** owner and member. There are no admins, viewers or custom permissions.
 - **Members are added by email without an invitation**, and the person must already have an account.
@@ -431,11 +488,12 @@ Small teams have tens or hundreds of open issues, so comparing them in Node take
 - **Duplicate detection matches words, not meaning** (see above).
 - **The JWT is stored in browser storage** (`sessionStorage`, or `localStorage` with "Remember me"), which is simple but readable by any script on the page. An httpOnly cookie would be safer in production.
 - **There is no way to log out of all devices** or revoke a token before it expires.
-- **No Kanban board.** The status workflow is driven from the issue page.
+- **Board order is not saved:** cards are sorted by priority and last update; you cannot reorder cards inside a column.
+- **Due dates are calendar days** without a time; "overdue" is judged in the browser's time zone.
 
 ### Future work
-- Kanban board view over the same data
-- Email notifications for assignments
+- Real-time updates with WebSockets
+- Email notifications and @mentions
 - AI embeddings for meaning-based duplicate detection
 - GitHub integration to link commits automatically
 - Deployment (Render for the API, Vercel for the client, MongoDB Atlas)

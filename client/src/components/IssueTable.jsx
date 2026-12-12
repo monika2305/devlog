@@ -1,7 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { formatDate, timeAgo } from '../utils/format';
 import Icon from './Icon';
-import { Person, PriorityBadge, StatusBadge } from './ui';
+import RowMenu from './RowMenu';
+import { DueBadge, LabelList, Person, PriorityBadge, StatusBadge } from './ui';
 
 /** Column header that toggles a sort option. */
 function SortHeader({ label, sortKey, current, onSort, alt }) {
@@ -17,7 +18,7 @@ function SortHeader({ label, sortKey, current, onSort, alt }) {
   );
 }
 
-export default function IssueTable({ issues, sort, onSort }) {
+export default function IssueTable({ issues, sort, onSort, members, onAction }) {
   const navigate = useNavigate();
   const open = (id) => navigate(`/issues/${id}`);
 
@@ -30,9 +31,9 @@ export default function IssueTable({ issues, sort, onSort }) {
             <SortHeader label="Priority" sortKey="priority" current={sort} onSort={onSort} />
             <th>Status</th>
             <th>Assignee</th>
-            <SortHeader label="Created" sortKey="newest" alt="oldest" current={sort} onSort={onSort} />
+            <SortHeader label="Due" sortKey="due" current={sort} onSort={onSort} />
             <SortHeader label="Updated" sortKey="updated" current={sort} onSort={onSort} />
-            <th aria-label="Open" />
+            <th aria-label="Actions" />
           </tr>
         </thead>
         <tbody>
@@ -41,15 +42,20 @@ export default function IssueTable({ issues, sort, onSort }) {
               <td>
                 <div className="title-cell">
                   <span className="issue-title">{issue.title}</span>
-                  <span className="muted small">#{issue._id.slice(-5)} · by {issue.createdBy?.name}</span>
+                  <span className="title-meta">
+                    <span className="muted small">#{issue._id.slice(-5)} · by {issue.createdBy?.name}</span>
+                    <LabelList labels={issue.labels} />
+                  </span>
                 </div>
               </td>
               <td><PriorityBadge priority={issue.priority} /></td>
               <td><StatusBadge status={issue.status} /></td>
               <td><Person user={issue.assignee} /></td>
-              <td className="muted nowrap" title={formatDate(issue.createdAt)}>{timeAgo(issue.createdAt)}</td>
+              <td className="nowrap"><DueBadge dueDate={issue.dueDate} status={issue.status} compact /></td>
               <td className="muted nowrap" title={formatDate(issue.updatedAt)}>{timeAgo(issue.updatedAt)}</td>
-              <td className="row-action"><Icon name="chevronRight" size={16} /></td>
+              <td className="row-action">
+                <RowMenu issue={issue} members={members} onAction={onAction} />
+              </td>
             </tr>
           ))}
         </tbody>

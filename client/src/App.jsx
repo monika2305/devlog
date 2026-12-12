@@ -3,6 +3,8 @@ import AppShell from './components/AppShell';
 import ProtectedRoute from './components/ProtectedRoute';
 import { EmptyState } from './components/ui';
 import { LoginPage, RegisterPage } from './pages/AuthPages';
+import AnalyticsPage from './pages/AnalyticsPage';
+import BoardPage from './pages/BoardPage';
 import DashboardPage from './pages/DashboardPage';
 import IssueDetailPage from './pages/IssueDetailPage';
 import IssuesPage from './pages/IssuesPage';
@@ -31,6 +33,8 @@ export default function App() {
           <Route path="/projects/:projectId" element={<DashboardPage />} />
           <Route path="/projects/:projectId/issues" element={<IssuesPage />} />
           <Route path="/projects/:projectId/issues/new" element={<NewIssuePage />} />
+          <Route path="/projects/:projectId/board" element={<BoardPage />} />
+          <Route path="/projects/:projectId/analytics" element={<AnalyticsPage />} />
           <Route path="/projects/:projectId/members" element={<MembersPage />} />
           <Route path="/issues/:issueId" element={<IssueDetailPage />} />
           <Route path="*" element={<NotFound />} />

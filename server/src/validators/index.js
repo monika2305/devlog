@@ -1,6 +1,6 @@
 const { body, query, param } = require('express-validator');
 const { STATUSES, RESOLUTIONS } = require('../utils/statusFlow');
-const { PRIORITIES } = require('../models/Issue');
+const { PRIORITIES, LABELS } = require('../models/Issue');
 
 const optionalText = (field, label, max) =>
   body(field).optional({ values: 'null' }).isString().withMessage(`${label} must be text`).bail()
@@ -57,6 +57,10 @@ const issueFields = [
     .withMessage('Linked PR/commit must be a full URL starting with http:// or https://'),
   body('priority').optional().isIn(PRIORITIES).withMessage(`Priority must be one of: ${PRIORITIES.join(', ')}`),
   objectIdOrNull('assignee', 'Assignee'),
+  body('dueDate').optional({ values: 'falsy' }).isISO8601().withMessage('Due date must be a valid date').bail()
+    .custom((v) => new Date(v).getFullYear() < 2100).withMessage('Due date is too far in the future'),
+  body('labels').optional().isArray({ max: LABELS.length }).withMessage('Labels must be a list').bail()
+    .custom((list) => list.every((l) => LABELS.includes(l))).withMessage(`Labels must be from: ${LABELS.join(', ')}`),
 ];
 
 const title = (required) => {
@@ -82,7 +86,9 @@ const listIssues = [
   query('assignee').optional().custom((v) => v === 'unassigned' || v === 'me' || /^[a-f\d]{24}$/i.test(v))
     .withMessage('Invalid assignee filter'),
   query('search').optional().isString().trim().isLength({ max: 100 }).withMessage('Search is too long'),
-  query('sort').optional().isIn(['newest', 'oldest', 'priority', 'updated']).withMessage('Invalid sort option'),
+  query('label').optional().isIn(LABELS).withMessage('Invalid label filter'),
+  query('overdue').optional().isIn(['true', 'false']).withMessage('overdue must be true or false'),
+  query('sort').optional().isIn(['newest', 'oldest', 'priority', 'updated', 'due']).withMessage('Invalid sort option'),
   query('page').optional().isInt({ min: 1 }).withMessage('page must be 1 or more').toInt(),
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('limit must be 1-50').toInt(),
 ];
@@ -91,6 +97,13 @@ const similarIssues = [
   query('title').isString().withMessage('title is required').bail().trim()
     .isLength({ min: 1, max: 150 }).withMessage('title must be 1-150 characters'),
 ];
+
+const search = [
+  query('q').isString().withMessage('q is required').bail().trim()
+    .isLength({ min: 1, max: 100 }).withMessage('q must be 1-100 characters'),
+];
+
+const notificationId = [param('id').isMongoId().withMessage('Invalid notification id')];
 
 const addComment = [
   body('text').isString().withMessage('Comment is required').bail().trim()
@@ -108,4 +121,6 @@ module.exports = {
   listIssues,
   similarIssues,
   addComment,
+  search,
+  notificationId,
 };

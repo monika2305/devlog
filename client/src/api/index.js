@@ -15,6 +15,8 @@ export const projectApi = {
   addMember: (id, email) => client.post(`/projects/${id}/members`, { email }).then((r) => r.data.project),
   removeMember: (id, userId) => client.delete(`/projects/${id}/members/${userId}`).then((r) => r.data.project),
   stats: (id) => client.get(`/projects/${id}/stats`).then((r) => r.data),
+  analytics: (id) => client.get(`/projects/${id}/analytics`).then((r) => r.data),
+  board: (id) => client.get(`/projects/${id}/board`).then((r) => r.data.columns),
 };
 
 export const issueApi = {
@@ -29,4 +31,27 @@ export const issueApi = {
   update: (id, data) => client.patch(`/issues/${id}`, data).then((r) => r.data),
   remove: (id) => client.delete(`/issues/${id}`),
   comment: (id, text) => client.post(`/issues/${id}/comments`, { text }).then((r) => r.data),
+  /** Downloads the filtered list as CSV (sent with the auth header, so not a plain link). */
+  exportCsv: async (projectId, params) => {
+    const res = await client.get(`/projects/${projectId}/issues/export`, { params, responseType: 'blob' });
+    const match = /filename="([^"]+)"/.exec(res.headers['content-disposition'] || '');
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = match ? match[1] : 'issues.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+};
+
+export const notificationApi = {
+  list: (params) => client.get('/notifications', { params }).then((r) => r.data),
+  markRead: (id) => client.patch(`/notifications/${id}/read`).then((r) => r.data),
+  markAllRead: () => client.patch('/notifications/read-all').then((r) => r.data),
+};
+
+export const searchApi = {
+  search: (q, signal) => client.get('/search', { params: { q }, signal }).then((r) => r.data),
 };

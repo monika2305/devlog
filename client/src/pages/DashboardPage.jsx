@@ -4,7 +4,7 @@ import { projectApi } from '../api';
 import DonutChart from '../components/DonutChart';
 import Icon from '../components/Icon';
 import PageHeader from '../components/PageHeader';
-import { Avatar, ErrorBanner, Person, PriorityBadge, Spinner, StatusBadge } from '../components/ui';
+import { Avatar, DueBadge, ErrorBanner, Person, PriorityBadge, Spinner, StatusBadge } from '../components/ui';
 import useProject from '../hooks/useProject';
 import { getErrorMessage } from '../utils/errors';
 import { formatHours, timeAgo } from '../utils/format';
@@ -47,6 +47,7 @@ function ProgressRow({ label, value, max, color, right }) {
 }
 
 const REASON = {
+  overdue: { text: 'Past its due date', icon: 'calendar' },
   unassigned: { text: 'Urgent, nobody assigned', icon: 'userX' },
   stale: { text: 'No update for 3+ days', icon: 'clock' },
   critical: { text: 'Critical, not started', icon: 'flame' },
@@ -59,6 +60,8 @@ function describeActivity(a) {
     case 'priority': return <>set priority <b>{PRIORITY_LABEL[a.to]}</b> on</>;
     case 'assignee': return a.to ? <>assigned <b>{a.to}</b> to</> : 'unassigned';
     case 'comment': return 'commented on';
+    case 'due': return a.to ? 'set a due date on' : 'removed the due date from';
+    case 'labels': return 'changed labels on';
     default: return a.type;
   }
 }
@@ -101,6 +104,9 @@ export default function DashboardPage() {
               {project.members.slice(0, 4).map((m) => <Avatar key={m._id} name={m.name} size={30} />)}
               {project.members.length > 4 && <span className="avatar avatar-more">+{project.members.length - 4}</span>}
             </div>
+            <Link to={`/projects/${projectId}/board`} className="btn">
+              <Icon name="kanban" size={16} /> Board
+            </Link>
             <Link to={`${issuesUrl}/new`} className="btn btn-primary">
               <Icon name="plus" size={16} /> Report a bug
             </Link>
@@ -110,7 +116,14 @@ export default function DashboardPage() {
 
       <div className="kpi-grid">
         <KpiCard icon="list" tone="indigo" value={stats.total} label="Total issues" to={issuesUrl} />
-        <KpiCard icon="circleDot" tone="amber" value={stats.byStatus['in-progress']} label="In progress" to={`${issuesUrl}?status=in-progress`} />
+        <KpiCard
+          icon="calendar"
+          tone="amber"
+          value={stats.overdueOpen}
+          label="Overdue"
+          note={stats.overdueOpen ? 'Past due date' : 'Nothing late'}
+          to={`${issuesUrl}?overdue=true&sort=due`}
+        />
         <KpiCard
           icon="flame"
           tone="red"
@@ -200,6 +213,7 @@ export default function DashboardPage() {
                     <span className="attention-meta">
                       <PriorityBadge priority={a.priority} />
                       <StatusBadge status={a.status} />
+                      <DueBadge dueDate={a.dueDate} status={a.status} compact />
                       <span className="muted small">{a.assignee ? a.assignee.name : 'Unassigned'} · {timeAgo(a.updatedAt)}</span>
                     </span>
                   </Link>

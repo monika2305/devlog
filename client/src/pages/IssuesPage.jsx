@@ -1,18 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { projectApi } from '../api';
+import { issueApi, projectApi } from '../api';
 import Filters from '../components/Filters';
 import Icon from '../components/Icon';
 import IssueTable from '../components/IssueTable';
 import PageHeader from '../components/PageHeader';
 import Pagination from '../components/Pagination';
+import useToast from '../components/Toast';
 import { EmptyState, ErrorBanner, Spinner } from '../components/ui';
 import useDebounce from '../hooks/useDebounce';
 import useIssues from '../hooks/useIssues';
 import useProject from '../hooks/useProject';
+import { getErrorMessage } from '../utils/errors';
 import { STATUSES, STATUS_LABEL } from '../utils/labels';
 
-const DEFAULTS = { search: '', status: '', priority: '', assignee: '', sort: 'newest', page: '1' };
+const DEFAULTS = { search: '', status: '', priority: '', assignee: '', label: '', overdue: '', sort: 'newest', page: '1' };
 const PAGE_SIZE = 10;
 
 /**
@@ -24,6 +26,9 @@ export default function IssuesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { project, error: projectError } = useProject(projectId);
   const [counts, setCounts] = useState(null);
+  const [version, setVersion] = useState(0); // bump to reload after a quick action
+  const [exporting, setExporting] = useState(false);
+  const [toast, showToast] = useToast();
 
   const filters = useMemo(
     () => Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, searchParams.get(k) ?? DEFAULTS[k]])),
@@ -32,13 +37,14 @@ export default function IssuesPage() {
 
   // The URL updates as you type; the API is called once you pause.
   const debouncedSearch = useDebounce(filters.search, 350);
-  const query = { ...filters, search: debouncedSearch, page: Number(filters.page) || 1, limit: PAGE_SIZE };
+  const query = { ...filters, search: debouncedSearch, page: Number(filters.page) || 1, limit: PAGE_SIZE, _v: version };
   const { items, total, totalPages, page, loading, error } = useIssues(projectId, query);
 
   // Tab counts come from the stats endpoint (whole project, not the current filter).
-  useEffect(() => {
+  const loadCounts = useCallback(() => {
     projectApi.stats(projectId).then((s) => setCounts({ all: s.total, ...s.byStatus })).catch(() => setCounts(null));
   }, [projectId]);
+  useEffect(loadCounts, [loadCounts, version]);
 
   const update = (changes) => {
     const next = { ...filters, ...changes };
@@ -50,10 +56,36 @@ export default function IssuesPage() {
     );
   };
 
+  /** Quick actions from the row "⋯" menu. */
+  const handleAction = async (issue, changes) => {
+    try {
+      await issueApi.update(issue._id, changes);
+      setVersion((v) => v + 1);
+      showToast(`Updated "${issue.title}"`);
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    }
+  };
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const params = Object.fromEntries(
+        Object.entries({ ...filters, search: debouncedSearch }).filter(([k, v]) => v && k !== 'page')
+      );
+      await issueApi.exportCsv(projectId, params);
+      showToast('CSV downloaded');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Export failed'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   if (projectError) return <div className="page"><ErrorBanner message={projectError} /></div>;
   if (!project) return <Spinner />;
 
-  const filtered = filters.status || filters.priority || filters.assignee || filters.search;
+  const filtered = filters.status || filters.priority || filters.assignee || filters.search || filters.label || filters.overdue;
   const tabs = [{ key: '', label: 'All', count: counts?.all }, ...STATUSES.map((s) => ({ key: s, label: STATUS_LABEL[s], count: counts?.[s] }))];
 
   return (
@@ -62,9 +94,17 @@ export default function IssuesPage() {
         eyebrow={project.name}
         title="Issues"
         actions={
-          <Link to={`/projects/${projectId}/issues/new`} className="btn btn-primary">
-            <Icon name="plus" size={16} /> Report a bug
-          </Link>
+          <>
+            <button type="button" className="btn" onClick={exportCsv} disabled={exporting || total === 0}>
+              <Icon name="download" size={16} /> {exporting ? 'Exporting…' : 'Export CSV'}
+            </button>
+            <Link to={`/projects/${projectId}/board`} className="btn">
+              <Icon name="kanban" size={16} /> Board
+            </Link>
+            <Link to={`/projects/${projectId}/issues/new`} className="btn btn-primary">
+              <Icon name="plus" size={16} /> Report a bug
+            </Link>
+          </>
         }
       />
 
@@ -100,11 +140,12 @@ export default function IssuesPage() {
           </EmptyState>
         ) : (
           <div className={loading ? 'is-loading' : ''}>
-            <IssueTable issues={items} sort={filters.sort} onSort={(sort) => update({ sort })} />
+            <IssueTable issues={items} sort={filters.sort} onSort={(sort) => update({ sort })} members={project.members} onAction={handleAction} />
             <Pagination page={page} totalPages={totalPages} total={total} onChange={(p) => update({ page: String(p) })} />
           </div>
         )}
       </div>
+      {toast}
     </div>
   );
 }

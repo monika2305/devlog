@@ -6,6 +6,16 @@
     <meta name="description" content="DevLog - a zero-config bug tracker for student and small dev teams" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐞</text></svg>" />
     <title>DevLog</title>
+    <script>
+      // Apply the saved theme before the app loads, so the page never flashes the wrong colours.
+      (function () {
+        try {
+          var saved = localStorage.getItem('devlog_theme');
+          var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

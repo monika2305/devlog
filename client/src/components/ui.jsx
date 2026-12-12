@@ -1,5 +1,6 @@
 import { colorFor } from '../utils/colors';
-import { PRIORITY_LABEL, RESOLUTION_LABEL, STATUS_LABEL } from '../utils/labels';
+import { daysUntil, formatDay } from '../utils/format';
+import { LABEL_TEXT, PRIORITY_LABEL, RESOLUTION_LABEL, STATUS_LABEL } from '../utils/labels';
 import Icon from './Icon';
 
 /* Small shared building blocks. */
@@ -128,6 +129,62 @@ export function Person({ user, size = 24 }) {
     <span className="person">
       <Avatar name={user.name} size={size} />
       {user.name}
+    </span>
+  );
+}
+
+/** Coloured tag for a label such as Frontend or Security. */
+export function LabelChip({ label, onRemove }) {
+  return (
+    <span className={`label-chip label-${label}`}>
+      <span className="label-dot" />
+      {LABEL_TEXT[label] || label}
+      {onRemove && (
+        <button type="button" onClick={onRemove} aria-label={`Remove ${LABEL_TEXT[label] || label}`}>
+          <Icon name="x" size={11} />
+        </button>
+      )}
+    </span>
+  );
+}
+
+export function LabelList({ labels, max = 3 }) {
+  if (!labels || labels.length === 0) return null;
+  const shown = labels.slice(0, max);
+  return (
+    <span className="label-list">
+      {shown.map((l) => <LabelChip key={l} label={l} />)}
+      {labels.length > max && <span className="label-chip label-more">+{labels.length - max}</span>}
+    </span>
+  );
+}
+
+/**
+ * Due date badge: red "Overdue 2d" for unfinished late issues, amber
+ * "Due tomorrow" when close, grey otherwise. Finished issues are never overdue.
+ */
+export function DueBadge({ dueDate, status, compact = false }) {
+  if (!dueDate) return compact ? null : <span className="muted small">No due date</span>;
+  const days = daysUntil(dueDate);
+  const done = status === 'resolved' || status === 'closed';
+  let tone = 'due-normal';
+  let text;
+  if (!done && days < 0) {
+    tone = 'due-overdue';
+    text = `Overdue ${-days}d`;
+  } else if (!done && days === 0) {
+    tone = 'due-soon';
+    text = 'Due today';
+  } else if (!done && days === 1) {
+    tone = 'due-soon';
+    text = 'Due tomorrow';
+  } else {
+    text = formatDay(dueDate);
+  }
+  return (
+    <span className={`due-badge ${tone}`} title={`Due ${formatDay(dueDate)}`}>
+      <Icon name={tone === 'due-overdue' ? 'alert' : 'calendar'} size={12} />
+      {text}
     </span>
   );
 }

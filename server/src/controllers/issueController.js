@@ -1,11 +1,16 @@
 const mongoose = require('mongoose');
 const { Issue } = require('../models/Issue');
+const { Notification } = require('../models/Notification');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const { canTransition, allowedNextStatuses } = require('../utils/statusFlow');
 const { findSimilar } = require('../utils/duplicate');
+const notify = require('../utils/notify');
+const { toCsv } = require('../utils/csv');
 
 const USER_FIELDS = 'name email';
+const ACTIVE = ['open', 'in-progress'];
+const LIST_FIELDS = 'title priority status resolution assignee createdBy createdAt updatedAt dueDate labels';
 const EDITABLE_TEXT_FIELDS = [
   'title',
   'description',
@@ -24,6 +29,7 @@ const SORTS = {
 };
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const dayString = (date) => (date ? new Date(date).toISOString().slice(0, 10) : null);
 
 async function populateIssue(issue) {
   await issue.populate([
@@ -65,14 +71,9 @@ function memberName(project, userId) {
   return member && member.name ? member.name : String(userId);
 }
 
-/* ------------------------------------------------------------------ */
-
-/** GET /api/projects/:id/issues - filter, search, sort and paginate. */
-const listIssues = asyncHandler(async (req, res) => {
-  const { status, priority, assignee, search, sort = 'newest' } = req.query;
-  const page = req.query.page || 1;
-  const limit = req.query.limit || 10;
-
+/** Builds the Mongo filter shared by the list and the CSV export. */
+function buildFilter(req) {
+  const { status, priority, assignee, search, label, overdue } = req.query;
   const filter = { project: req.project._id };
   if (status) filter.status = status;
   if (priority) filter.priority = priority;
@@ -80,22 +81,104 @@ const listIssues = asyncHandler(async (req, res) => {
   else if (assignee === 'me') filter.assignee = req.user._id;
   else if (assignee) filter.assignee = new mongoose.Types.ObjectId(assignee);
   if (search) filter.title = { $regex: escapeRegex(search), $options: 'i' };
+  if (label) filter.labels = label;
+  if (overdue === 'true') {
+    filter.dueDate = { $ne: null, $lt: new Date() };
+    if (!status) filter.status = { $in: ACTIVE };
+  }
+  return filter;
+}
 
-  // The count uses the *same* filter as the page query, so totals always
-  // match what the user is looking at.
-  const [items, total] = await Promise.all([
-    Issue.find(filter)
-      .select('title priority status resolution assignee createdBy createdAt updatedAt')
+/* ------------------------------------------------------------------ */
+
+/** GET /api/projects/:id/issues - filter, search, sort and paginate. */
+const listIssues = asyncHandler(async (req, res) => {
+  const sort = req.query.sort || 'newest';
+  const page = req.query.page || 1;
+  const limit = req.query.limit || 10;
+  const filter = buildFilter(req);
+
+  let items;
+  if (sort === 'due') {
+    // Soonest due date first, issues without a due date last. find() would
+    // put nulls first, so this one sort uses an aggregation.
+    const ids = await Issue.aggregate([
+      { $match: filter },
+      { $addFields: { noDue: { $cond: [{ $eq: ['$dueDate', null] }, 1, 0] } } },
+      { $sort: { noDue: 1, dueDate: 1, createdAt: -1 } },
+      { $skip: (page - 1) * limit },
+      { $limit: limit },
+      { $project: { _id: 1 } },
+    ]);
+    const order = ids.map((d) => String(d._id));
+    const docs = await Issue.find({ _id: { $in: order } })
+      .select(LIST_FIELDS)
+      .populate('assignee', USER_FIELDS)
+      .populate('createdBy', USER_FIELDS)
+      .lean();
+    items = docs.sort((a, b) => order.indexOf(String(a._id)) - order.indexOf(String(b._id)));
+  } else {
+    items = await Issue.find(filter)
+      .select(LIST_FIELDS)
       .populate('assignee', USER_FIELDS)
       .populate('createdBy', USER_FIELDS)
       .sort(SORTS[sort])
       .skip((page - 1) * limit)
       .limit(limit)
-      .lean(),
-    Issue.countDocuments(filter),
-  ]);
+      .lean();
+  }
 
+  // The count uses the *same* filter as the page query, so totals always
+  // match what the user is looking at.
+  const total = await Issue.countDocuments(filter);
   res.json({ items, page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) });
+});
+
+/** GET /api/projects/:id/issues/export - the current filtered list as CSV. */
+const exportIssues = asyncHandler(async (req, res) => {
+  const issues = await Issue.find(buildFilter(req))
+    .select(`${LIST_FIELDS} resolvedAt environment`)
+    .populate('assignee', 'name')
+    .populate('createdBy', 'name')
+    .sort({ createdAt: -1 })
+    .limit(5000)
+    .lean();
+
+  const csv = toCsv(
+    ['ID', 'Title', 'Status', 'Priority', 'Labels', 'Assignee', 'Reporter', 'Due date', 'Resolution', 'Created', 'Resolved'],
+    issues.map((i) => [
+      String(i._id).slice(-6),
+      i.title,
+      i.status,
+      i.priority,
+      (i.labels || []).join('; '),
+      i.assignee ? i.assignee.name : '',
+      i.createdBy ? i.createdBy.name : '',
+      dayString(i.dueDate) || '',
+      i.resolution || '',
+      dayString(i.createdAt),
+      dayString(i.resolvedAt) || '',
+    ])
+  );
+
+  const safeName = req.project.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="${safeName}-issues.csv"`);
+  res.send(`﻿${csv}`); // the BOM makes Excel read UTF-8 correctly
+});
+
+/** GET /api/projects/:id/board - every issue, grouped by status, for the Kanban board. */
+const boardIssues = asyncHandler(async (req, res) => {
+  const issues = await Issue.find({ project: req.project._id })
+    .select(LIST_FIELDS)
+    .populate('assignee', USER_FIELDS)
+    .sort({ priorityRank: -1, updatedAt: -1 })
+    .limit(500)
+    .lean();
+
+  const columns = { open: [], 'in-progress': [], resolved: [], closed: [] };
+  for (const issue of issues) columns[issue.status].push(issue);
+  res.json({ columns });
 });
 
 /** POST /api/projects/:id/issues */
@@ -108,11 +191,15 @@ const createIssue = asyncHandler(async (req, res) => {
   const issue = await Issue.create({
     ...fields,
     priority: req.body.priority || 'medium',
+    dueDate: req.body.dueDate || null,
+    labels: req.body.labels || [],
     assignee,
     project: req.project._id,
     createdBy: req.user._id,
     activity: [{ actor: req.user._id, type: 'created' }],
   });
+
+  await notify({ recipients: [assignee], actor: req.user._id, type: 'assigned', issue });
 
   await populateIssue(issue);
   res.status(201).json(serialize(issue, req));
@@ -148,11 +235,12 @@ const getIssue = asyncHandler(async (req, res) => {
   res.json(serialize(req.issue, req));
 });
 
-/** PATCH /api/issues/:id - partial update with status rules and activity log. */
+/** PATCH /api/issues/:id - partial update with status rules, activity log and notifications. */
 const updateIssue = asyncHandler(async (req, res) => {
   const { issue, project, user } = req;
   const { status, resolution, priority } = req.body;
   await project.populate('members', 'name');
+  const pending = []; // notifications to send once the save succeeds
 
   // Plain text fields
   for (const field of EDITABLE_TEXT_FIELDS) {
@@ -163,6 +251,25 @@ const updateIssue = asyncHandler(async (req, res) => {
   if (priority && priority !== issue.priority) {
     issue.activity.push({ actor: user._id, type: 'priority', from: issue.priority, to: priority });
     issue.priority = priority;
+  }
+
+  // Due date ('' or null clears it)
+  if (req.body.dueDate !== undefined) {
+    const next = req.body.dueDate ? new Date(req.body.dueDate) : null;
+    if (dayString(next) !== dayString(issue.dueDate)) {
+      issue.activity.push({ actor: user._id, type: 'due', from: dayString(issue.dueDate), to: dayString(next) });
+      issue.dueDate = next;
+    }
+  }
+
+  // Labels
+  if (Array.isArray(req.body.labels)) {
+    const next = [...new Set(req.body.labels)].sort();
+    const current = [...issue.labels].sort();
+    if (next.join(',') !== current.join(',')) {
+      issue.activity.push({ actor: user._id, type: 'labels', from: current.join(', ') || null, to: next.join(', ') || null });
+      issue.labels = next;
+    }
   }
 
   // Assignee ('' or null means unassign)
@@ -177,6 +284,7 @@ const updateIssue = asyncHandler(async (req, res) => {
         to: memberName(project, next),
       });
       issue.assignee = next;
+      pending.push({ recipients: [next], type: 'assigned' });
     }
   }
 
@@ -203,6 +311,7 @@ const updateIssue = asyncHandler(async (req, res) => {
     }
 
     issue.activity.push({ actor: user._id, type: 'status', from: issue.status, to: status });
+    pending.push({ recipients: [issue.createdBy, issue.assignee], type: 'status', detail: `${issue.status}>${status}` });
     issue.status = status;
   } else if (resolution !== undefined && resolution !== issue.resolution) {
     // Changing only the resolution is allowed once an issue is resolved or closed.
@@ -215,6 +324,8 @@ const updateIssue = asyncHandler(async (req, res) => {
   }
 
   await issue.save();
+  for (const n of pending) await notify({ ...n, actor: user._id, issue });
+
   await populateIssue(issue);
   res.json(serialize(issue, req));
 });
@@ -225,22 +336,31 @@ const deleteIssue = asyncHandler(async (req, res) => {
   if (!isCreator && !req.project.isOwner(req.user._id)) {
     throw ApiError.forbidden('Only the person who reported this issue or the project owner can delete it');
   }
-  await req.issue.deleteOne();
+  await Promise.all([req.issue.deleteOne(), Notification.deleteMany({ issue: req.issue._id })]);
   res.status(204).end();
 });
 
-/** POST /api/issues/:id/comments */
+/** POST /api/issues/:id/comments - notifies the reporter and the assignee. */
 const addComment = asyncHandler(async (req, res) => {
   const { issue, user } = req;
   issue.comments.push({ author: user._id, text: req.body.text });
   issue.activity.push({ actor: user._id, type: 'comment' });
   await issue.save();
+  await notify({
+    recipients: [issue.createdBy, issue.assignee],
+    actor: user._id,
+    type: 'comment',
+    issue,
+    detail: req.body.text.slice(0, 140),
+  });
   await populateIssue(issue);
   res.status(201).json(serialize(issue, req));
 });
 
 module.exports = {
   listIssues,
+  exportIssues,
+  boardIssues,
   createIssue,
   similarIssues,
   getIssue,

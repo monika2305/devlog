@@ -1,8 +1,8 @@
-import { PRIORITY_LABEL, RESOLUTION_LABEL, STATUS_LABEL } from '../utils/labels';
-import { formatDate, timeAgo } from '../utils/format';
+import { LABEL_TEXT, PRIORITY_LABEL, RESOLUTION_LABEL, STATUS_LABEL } from '../utils/labels';
+import { formatDate, formatDay, timeAgo } from '../utils/format';
 import Icon from './Icon';
 
-const ICON = { created: 'bug', status: 'circleDot', assignee: 'user', priority: 'flag', comment: 'message' };
+const ICON = { created: 'bug', status: 'circleDot', assignee: 'user', priority: 'flag', comment: 'message', due: 'calendar', labels: 'tag' };
 
 function describe(entry, resolution) {
   switch (entry.type) {
@@ -32,6 +32,12 @@ function describe(entry, resolution) {
       );
     case 'comment':
       return 'left a comment';
+    case 'due':
+      if (!entry.to) return 'removed the due date';
+      return <>set the due date to <b>{formatDay(entry.to)}</b></>;
+    case 'labels':
+      if (!entry.to) return 'removed all labels';
+      return <>set labels to <b>{entry.to.split(', ').map((l) => LABEL_TEXT[l] || l).join(', ')}</b></>;
     default:
       return entry.type;
   }

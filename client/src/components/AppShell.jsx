@@ -1,15 +1,35 @@
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCurrentProject } from '../context/ProjectContext';
+import { useTheme } from '../context/ThemeContext';
 import { colorFor } from '../utils/colors';
+import CommandPalette from './CommandPalette';
 import Icon from './Icon';
+import NotificationBell from './NotificationBell';
 import { Avatar } from './ui';
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** Sidebar + top bar layout used by every logged-in page. */
 export default function AppShell() {
   const { user, logout } = useAuth();
   const { currentProject: project, setCurrentProject } = useCurrentProject();
+  const { theme, toggle } = useTheme();
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const navigate = useNavigate();
+
+  // Ctrl+K / Cmd+K opens the command palette from anywhere.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const handleLogout = () => {
     logout();
@@ -50,6 +70,12 @@ export default function AppShell() {
               <NavLink to={`/projects/${project._id}/issues`} end className={link}>
                 <Icon name="list" /> Issues
               </NavLink>
+              <NavLink to={`/projects/${project._id}/board`} className={link}>
+                <Icon name="kanban" /> Board
+              </NavLink>
+              <NavLink to={`/projects/${project._id}/analytics`} className={link}>
+                <Icon name="chart" /> Analytics
+              </NavLink>
               <NavLink to={`/projects/${project._id}/issues/new`} className={link}>
                 <Icon name="plus" /> Report a bug
               </NavLink>
@@ -73,9 +99,32 @@ export default function AppShell() {
         </div>
       </aside>
 
-      <main className="content">
-        <Outlet />
-      </main>
+      <div className="main-col">
+        <header className="topbar">
+          <button type="button" className="search-trigger" onClick={() => setPaletteOpen(true)}>
+            <Icon name="search" size={16} />
+            <span>Search or jump to…</span>
+            <kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd>
+          </button>
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="icon-btn icon-btn-lg"
+              onClick={toggle}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            >
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} />
+            </button>
+            <NotificationBell />
+          </div>
+        </header>
+        <main className="content">
+          <Outlet />
+        </main>
+      </div>
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }

@@ -25,7 +25,8 @@ const userLookup = (localField, as) => ({
  * round trip to the database.
  */
 const projectStats = asyncHandler(async (req, res) => {
-  const staleBefore = new Date(Date.now() - STALE_DAYS * 24 * 36e5);
+  const now = new Date();
+  const staleBefore = new Date(now.getTime() - STALE_DAYS * 24 * 36e5);
 
   const [facets] = await Issue.aggregate([
     { $match: { project: req.project._id } },
@@ -38,6 +39,7 @@ const projectStats = asyncHandler(async (req, res) => {
           { $group: { _id: '$priority', count: { $sum: 1 } } },
         ],
         unassigned: [{ $match: { status: { $in: ACTIVE }, assignee: null } }, { $count: 'count' }],
+        overdue: [{ $match: { status: { $in: ACTIVE }, dueDate: { $ne: null, $lt: now } } }, { $count: 'count' }],
         openByAssignee: [
           { $match: { status: { $in: ACTIVE } } },
           { $group: { _id: '$assignee', count: { $sum: 1 } } },
@@ -49,19 +51,21 @@ const projectStats = asyncHandler(async (req, res) => {
           { $match: { resolvedAt: { $ne: null } } },
           { $group: { _id: null, avgMs: { $avg: { $subtract: ['$resolvedAt', '$createdAt'] } }, count: { $sum: 1 } } },
         ],
-        // Issues that need someone's attention: urgent but unowned, or untouched for days.
+        // Issues that need someone's attention: overdue, urgent but unowned, or untouched for days.
         attention: [
           {
             $match: {
               status: { $in: ACTIVE },
               $or: [
+                { dueDate: { $ne: null, $lt: now } },
                 { priority: { $in: ['critical', 'high'] }, assignee: null },
                 { priority: 'critical', status: 'open' },
                 { updatedAt: { $lt: staleBefore } },
               ],
             },
           },
-          { $sort: { priorityRank: -1, updatedAt: 1 } },
+          { $addFields: { isOverdue: { $cond: [{ $and: [{ $ne: ['$dueDate', null] }, { $lt: ['$dueDate', now] }] }, 1, 0] } } },
+          { $sort: { isOverdue: -1, priorityRank: -1, updatedAt: 1 } },
           { $limit: 6 },
           userLookup('assignee', 'assigneeDoc'),
           {
@@ -70,6 +74,7 @@ const projectStats = asyncHandler(async (req, res) => {
               status: 1,
               priority: 1,
               updatedAt: 1,
+              dueDate: 1,
               assignee: {
                 $cond: [
                   { $gt: [{ $size: '$assigneeDoc' }, 0] },
@@ -80,6 +85,7 @@ const projectStats = asyncHandler(async (req, res) => {
               reason: {
                 $switch: {
                   branches: [
+                    { case: { $eq: ['$isOverdue', 1] }, then: 'overdue' },
                     { case: { $and: [{ $in: ['$priority', ['critical', 'high']] }, { $eq: ['$assignee', null] }] }, then: 'unassigned' },
                     { case: { $lt: ['$updatedAt', staleBefore] }, then: 'stale' },
                   ],
@@ -124,6 +130,7 @@ const projectStats = asyncHandler(async (req, res) => {
     active: byStatus.open + byStatus['in-progress'],
     highPriorityOpen: openByPriority.critical + openByPriority.high,
     unassignedOpen: facets.unassigned[0] ? facets.unassigned[0].count : 0,
+    overdueOpen: facets.overdue[0] ? facets.overdue[0].count : 0,
     completionRate: total ? Math.round((done / total) * 100) : 0,
     openByAssignee: facets.openByAssignee.map((r) => ({ userId: r._id, name: r.name, count: r.count })),
     avgResolveHours: resolve ? Number((resolve.avgMs / 36e5).toFixed(1)) : null,

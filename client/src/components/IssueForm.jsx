@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { issueApi } from '../api';
 import useDebounce from '../hooks/useDebounce';
-import { PRIORITIES, PRIORITY_LABEL } from '../utils/labels';
+import { toDateInput } from '../utils/format';
+import { LABELS, LABEL_TEXT, PRIORITIES, PRIORITY_LABEL } from '../utils/labels';
 import { validateIssue } from '../utils/validate';
 import DuplicateWarning from './DuplicateWarning';
 import Icon from './Icon';
@@ -20,6 +21,8 @@ const EMPTY = {
   linkedUrl: '',
   priority: 'medium',
   assignee: '',
+  dueDate: '',
+  labels: [],
 };
 
 /** A labelled writing section in the main column (Summary, Steps, ...). */
@@ -51,7 +54,7 @@ export default function IssueForm({
   onSubmit,
   onCancel,
 }) {
-  const [values, setValues] = useState({ ...EMPTY, ...initial });
+  const [values, setValues] = useState({ ...EMPTY, ...initial, dueDate: toDateInput(initial?.dueDate) });
   const [errors, setErrors] = useState({});
   const [matches, setMatches] = useState([]);
   const debouncedTitle = useDebounce(values.title, 400);
@@ -78,12 +81,19 @@ export default function IssueForm({
     if (errors[field]) setErrors((errs) => ({ ...errs, [field]: undefined }));
   };
 
+  const toggleLabel = (label) => {
+    setValues((v) => ({
+      ...v,
+      labels: v.labels.includes(label) ? v.labels.filter((l) => l !== label) : [...v.labels, label],
+    }));
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     const clientErrors = validateIssue(values);
     setErrors(clientErrors);
     if (Object.keys(clientErrors).length) return;
-    onSubmit({ ...values, title: values.title.trim(), assignee: values.assignee || null });
+    onSubmit({ ...values, title: values.title.trim(), assignee: values.assignee || null, dueDate: values.dueDate || null });
   };
 
   return (
@@ -139,6 +149,27 @@ export default function IssueForm({
             ))}
           </select>
         </Field>
+        <Field label="Due date" htmlFor="dueDate" icon="calendar" error={errors.dueDate}>
+          <input id="dueDate" type="date" value={values.dueDate} onChange={set('dueDate')} />
+        </Field>
+        <div className={`field ${errors.labels ? 'has-error' : ''}`}>
+          <span className="field-label">Labels</span>
+          <div className="label-picker" role="group" aria-label="Labels">
+            {LABELS.map((l) => (
+              <button
+                key={l}
+                type="button"
+                className={`label-option label-${l} ${values.labels.includes(l) ? 'selected' : ''}`}
+                aria-pressed={values.labels.includes(l)}
+                onClick={() => toggleLabel(l)}
+              >
+                <span className="label-dot" />
+                {LABEL_TEXT[l]}
+              </button>
+            ))}
+          </div>
+          {errors.labels && <small className="field-error">{errors.labels}</small>}
+        </div>
         <Field label="Environment" htmlFor="environment" icon="monitor" error={errors.environment} hint="Browser, OS, device">
           <input id="environment" value={values.environment} onChange={set('environment')} placeholder="Chrome 131, Windows 11" />
         </Field>
