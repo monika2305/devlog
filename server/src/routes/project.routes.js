@@ -1,0 +1,29 @@
+const express = require('express');
+const projects = require('../controllers/projectController');
+const issues = require('../controllers/issueController');
+const { projectStats } = require('../controllers/statsController');
+const requireAuth = require('../middleware/auth');
+const { loadProject, requireOwner } = require('../middleware/access');
+const validate = require('../middleware/validate');
+const rules = require('../validators');
+
+const router = express.Router();
+
+router.use(requireAuth);
+
+router.get('/', projects.listProjects);
+router.post('/', rules.createProject, validate, projects.createProject);
+
+// Everything below needs the user to be a member of :id
+router.get('/:id', loadProject, projects.getProject);
+router.post('/:id/members', loadProject, requireOwner, rules.addMember, validate, projects.addMember);
+router.delete('/:id/members/:userId', loadProject, requireOwner, rules.memberParam, validate, projects.removeMember);
+
+router.get('/:id/stats', loadProject, projectStats);
+
+// /similar must come before any '/:id/issues/:issueId'-style route
+router.get('/:id/issues/similar', loadProject, rules.similarIssues, validate, issues.similarIssues);
+router.get('/:id/issues', loadProject, rules.listIssues, validate, issues.listIssues);
+router.post('/:id/issues', loadProject, rules.createIssue, validate, issues.createIssue);
+
+module.exports = router;
