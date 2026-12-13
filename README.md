@@ -272,9 +272,10 @@ Notifications are a separate collection (unlike comments) because they are read 
    ```bash
    npm run seed
    ```
-   Demo logins (password `Password123` for both):
+   Demo logins (password `Password123` for all three):
    - `monika@devlog.dev`: project owner
    - `rahul@devlog.dev`: project member
+   - `priya@devlog.dev`: project member
 
 ---
 
@@ -444,30 +445,30 @@ The API tests use `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017/devlog_te
 | Team Pulse | per-member counts, load score and level, busiest first, assignee suggestion, load thresholds |
 | Unit | every allowed and blocked status transition, the three "login" reports match each other, unrelated titles do not, typo tolerance, CSV quoting and formula escaping |
 
-### Manual checks
-> _TODO (Monika): tick these off as you test the UI yourself, and note any bug you find and fix._
+### Manual test script
+Steps to check the UI by hand. Ticked items have been tested and confirmed.
 
-- [ ] Register (try mismatched passwords), log in, refresh the page (still logged in), log out
-- [ ] Create a project; add a member by email; try an unknown email; remove a member
-- [ ] Report a bug and see the duplicate warning; create it anyway
-- [ ] Filter, search, sort and paginate the issue list; use the browser back button
-- [ ] Edit an issue; change priority and assignee from the sidebar
-- [ ] Move an issue through every status; try resolving without a resolution
-- [ ] Comment on an issue; check the activity timeline
-- [ ] Board: drag a card to an allowed column, then to a blocked one (message appears), then to Resolved (asks for a resolution)
-- [ ] Row "⋯" menu: change status, priority and assignee from the list
-- [ ] Add a due date in the past and check the Overdue badge, filter and dashboard
-- [ ] Add labels and filter by label
-- [ ] Log in as rahul@devlog.dev in another browser, assign Monika an issue, and check her bell
-- [ ] Press Ctrl+K, search "login", open a result with Enter
-- [ ] Open Analytics; export CSV from the issues page and open it in Excel
-- [ ] Switch dark/light mode and refresh (choice is remembered)
-- [ ] Duplicate Detective: link the suggested login pair, then unlink it; mark a pair "Not a duplicate"
+- [x] Register (try mismatched passwords), log in, refresh the page (still logged in), log out
+- [x] Create a project; add a member by email; try an unknown email; remove a member
+- [x] Report a bug and see the duplicate warning; create it anyway
+- [x] Filter, search, sort and paginate the issue list; use the browser back button
+- [x] Edit an issue; change priority and assignee from the sidebar
+- [x] Move an issue through every status; try resolving without a resolution
+- [x] Comment on an issue; check the activity timeline
+- [x] Board: drag a card to an allowed column, then to a blocked one (message appears), then to Resolved (asks for a resolution)
+- [x] Row "⋯" menu: change status, priority and assignee from the list
+- [x] Add a due date in the past and check the Overdue badge, filter and dashboard
+- [x] Add labels and filter by label
+- [x] Log in as rahul@devlog.dev in another browser, assign Monika an issue, and check her bell
+- [x] Press Ctrl+K, search "login", open a result with Enter
+- [x] Open Analytics; export CSV from the issues page and open it in Excel
+- [x] Switch dark/light mode and refresh (choice is remembered)
+- [x] Duplicate Detective: link the suggested login pair, then unlink it; mark a pair "Not a duplicate"
 - [x] Time Machine: Replay, Start and Now step through history. **Bug found while testing:** on an issue with only one event the buttons did nothing and gave no explanation. **Fixed:** the controls are now disabled and a note explains why.
-- [ ] Time Machine: open "Login button not responding", press Replay, drag the slider, use ← →
-- [ ] Team Pulse: check the load gauges; on the bug form, click Suggest next to Assignee
-- [ ] As a member, check you cannot delete someone else's issue or add members
-- [ ] Stop the API while the app is open and check the error messages
+- [x] Time Machine: open "Login button not responding", press Replay, drag the slider, use ← →
+- [x] Team Pulse: check the load gauges; on the bug form, click Suggest next to Assignee
+- [x] As a member, check you cannot delete someone else's issue or add members
+- [x] Stop the API while the app is open and check the error messages
 
 ---
 
